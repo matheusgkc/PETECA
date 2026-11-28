@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest } from '@/lib/auth';
 import { getUserStore } from '@/lib/mock-data';
-import type { Category, CategorySummary } from '@/lib/types';
+import {
+  syncAndMaterializeRecurring,
+  projectRecurringForPeriod,
+} from '@/lib/recurring';
+import type { Category, CategorySummary, Transaction } from '@/lib/types';
 
 function getMonthRange(monthStr: string) {
   const [year, month] = monthStr.split('-').map(Number);
@@ -48,17 +52,36 @@ export async function GET(request: NextRequest) {
     const prevMonth = getPreviousMonth(month);
     const prevRange = getMonthRange(prevMonth);
 
+    const activeTemplates = await syncAndMaterializeRecurring(user.id);
     const store = getUserStore(user.id);
-    let currentTransactions = [];
-    let prevTransactions = [];
+    let currentTransactions: Transaction[] = [];
+    let prevTransactions: Transaction[] = [];
 
     if (!isSupabaseConfigured()) {
-      currentTransactions = store.transactions.filter(
+      const realCurrent = store.transactions.filter(
         (t) => t.date >= currentRange.startDate && t.date <= currentRange.endDate
       );
-      prevTransactions = store.transactions.filter(
+      const realPrev = store.transactions.filter(
         (t) => t.date >= prevRange.startDate && t.date <= prevRange.endDate
       );
+      currentTransactions = [
+        ...realCurrent,
+        ...projectRecurringForPeriod(
+          activeTemplates,
+          store.transactions,
+          currentRange.startDate,
+          currentRange.endDate
+        ),
+      ];
+      prevTransactions = [
+        ...realPrev,
+        ...projectRecurringForPeriod(
+          activeTemplates,
+          store.transactions,
+          prevRange.startDate,
+          prevRange.endDate
+        ),
+      ];
     } else {
       const supabase = createServerClient();
       const [currentRes, prevRes] = await Promise.all([
@@ -89,14 +112,33 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      currentTransactions = (currentRes.data || []).map((t) => ({
+      const realCurrent: Transaction[] = (currentRes.data || []).map((t) => ({
         ...t,
         amount: Number(t.amount),
       }));
-      prevTransactions = (prevRes.data || []).map((t) => ({
+      const realPrev: Transaction[] = (prevRes.data || []).map((t) => ({
         ...t,
         amount: Number(t.amount),
       }));
+
+      currentTransactions = [
+        ...realCurrent,
+        ...projectRecurringForPeriod(
+          activeTemplates,
+          realCurrent,
+          currentRange.startDate,
+          currentRange.endDate
+        ),
+      ];
+      prevTransactions = [
+        ...realPrev,
+        ...projectRecurringForPeriod(
+          activeTemplates,
+          realPrev,
+          prevRange.startDate,
+          prevRange.endDate
+        ),
+      ];
     }
 
     const totalIncome = currentTransactions

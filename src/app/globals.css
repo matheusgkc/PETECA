@@ -6,6 +6,8 @@ html {
   scroll-behavior: smooth;
   -webkit-tap-highlight-color: transparent;
   color-scheme: light;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
@@ -16,6 +18,8 @@ body {
   -moz-osx-font-smoothing: grayscale;
   touch-action: manipulation;
   letter-spacing: -0.01em;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .font-display {
@@ -79,7 +83,22 @@ textarea {
   touch-action: manipulation;
 }
 
-/* Nature-inspired inputs */
+/* Nature-inspired inputs & iOS Safari date input containment */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 0.5;
   filter: sepia(0.5);

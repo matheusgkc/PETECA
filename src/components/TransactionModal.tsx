@@ -143,6 +143,9 @@ export default function TransactionModal({
     }
   };
 
+  const isProjected = Boolean(transaction?.id?.startsWith('projected:'));
+  const isEditing = Boolean(transaction && !isProjected);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedAmount = parseFloat(amount);
@@ -156,8 +159,9 @@ export default function TransactionModal({
       merchant: transaction?.merchant ?? undefined,
       date,
       is_fixed: type === 'expense' ? isFixed : false,
-      is_recurring: isRecurring,
-      recurrence_interval: isRecurring ? recurrenceInterval : undefined,
+      is_recurring: isProjected ? false : isRecurring,
+      recurrence_interval:
+        !isProjected && isRecurring ? recurrenceInterval : undefined,
       notes: notes.trim() ? notes.trim() : undefined,
     };
 
@@ -167,9 +171,11 @@ export default function TransactionModal({
         await onSubmit(payload);
       } else {
         const res = await fetch('/api/transactions', {
-          method: transaction ? 'PUT' : 'POST',
+          method: isEditing ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(transaction ? { id: transaction.id, ...payload } : payload),
+          body: JSON.stringify(
+            isEditing && transaction ? { id: transaction.id, ...payload } : payload
+          ),
         });
         if (!res.ok) {
           throw new Error('Falha ao salvar transação');
@@ -204,33 +210,40 @@ export default function TransactionModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center overflow-hidden">
       <div
         className="fixed inset-0 bg-dark-bark/80 backdrop-blur-md touch-none"
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-lg bg-cream border-t border-pebble rounded-t-3xl shadow-2xl max-h-[90dvh] overflow-y-auto overscroll-contain">
+      <div className="relative w-full max-w-lg bg-cream border-t border-pebble rounded-t-3xl shadow-2xl max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y">
         {/* Handle */}
         <div className="flex justify-center pt-3 pb-2">
           <div className="w-10 h-1 bg-pebble rounded-full mx-auto" />
         </div>
 
-        <div className="flex items-center justify-between px-6 pb-4">
+        <div className="flex items-center justify-between px-5 sm:px-6 pb-4">
           <h2 className="text-base font-semibold text-bark">
-            {transaction ? 'Editar transação' : 'Nova transação'}
+            {isEditing
+              ? 'Editar transação'
+              : isProjected
+                ? 'Confirmar lançamento previsto'
+                : 'Nova transação'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-lg bg-sand border border-pebble text-stone hover:text-bark transition-colors"
+            className="w-8 h-8 flex items-center justify-center rounded-lg bg-sand border border-pebble text-stone hover:text-bark transition-colors shrink-0"
             aria-label="Fechar"
           >
             <X size={16} strokeWidth={1.8} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="px-5 sm:px-6 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-4 w-full min-w-0 max-w-full overflow-x-hidden"
+        >
           {/* Segmented Control */}
           <div className="flex bg-sand rounded-xl p-1 gap-1">
             <button
@@ -286,7 +299,7 @@ export default function TransactionModal({
           </div>
 
           {/* Description */}
-          <div>
+          <div className="min-w-0">
             <label className="text-[11px] font-medium text-stone mb-1.5 block">
               Descrição
             </label>
@@ -296,22 +309,22 @@ export default function TransactionModal({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Almoço, Uber, Salário..."
               required
-              className="w-full bg-sand border border-pebble rounded-xl px-4 py-3 text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+              className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-4 py-3 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
             />
           </div>
 
           {/* Category */}
-          <div>
+          <div className="min-w-0">
             <label className="text-[11px] font-medium text-stone mb-2 block">
               Categoria
             </label>
-            <div className="grid grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1">
+            <div className="grid grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1 min-w-0">
               {filteredCategories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setCategoryId(cat.id)}
-                  className={`flex items-center gap-2 rounded-xl text-xs py-2 px-2.5 text-left transition-all ${
+                  className={`flex items-center gap-2 rounded-xl text-xs py-2 px-2.5 text-left transition-all min-w-0 overflow-hidden ${
                     categoryId === cat.id
                       ? 'bg-bark text-cream'
                       : 'bg-sand text-stone border border-pebble hover:text-bark'
@@ -323,14 +336,14 @@ export default function TransactionModal({
                   >
                     <CategoryIcon name={cat.icon} size={11} className="text-white" strokeWidth={2} />
                   </span>
-                  <span className="font-medium truncate w-full">{cat.name}</span>
+                  <span className="font-medium truncate min-w-0 flex-1">{cat.name}</span>
                 </button>
               ))}
             </div>
           </div>
 
           {/* Date */}
-          <div>
+          <div className="min-w-0 w-full overflow-hidden">
             <label className="text-[11px] font-medium text-stone mb-1.5 block">
               Data
             </label>
@@ -338,7 +351,7 @@ export default function TransactionModal({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full bg-sand border border-pebble rounded-xl px-4 py-2.5 text-sm text-bark focus:outline-none focus:border-bark"
+              className="w-full min-w-0 max-w-full h-[44px] appearance-none bg-sand border border-pebble rounded-xl px-4 py-2.5 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
             />
           </div>
 
@@ -420,7 +433,7 @@ export default function TransactionModal({
                       e.target.value as 'daily' | 'weekly' | 'monthly' | 'yearly'
                     )
                   }
-                  className="w-full bg-cream border border-pebble rounded-xl px-3.5 py-2 text-sm text-bark focus:outline-none focus:border-bark"
+                  className="w-full min-w-0 bg-cream border border-pebble rounded-xl px-3.5 py-2 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
                 >
                   <option value="daily">Diário</option>
                   <option value="weekly">Semanal</option>
@@ -451,7 +464,7 @@ export default function TransactionModal({
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Observação opcional..."
                 rows={2}
-                className="w-full mt-2 bg-sand border border-pebble rounded-xl px-4 py-2.5 text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark resize-none"
+                className="w-full min-w-0 mt-2 bg-sand border border-pebble rounded-xl px-4 py-2.5 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark resize-none"
               />
             )}
           </div>
@@ -463,12 +476,14 @@ export default function TransactionModal({
           >
             {submitting
               ? 'Salvando...'
-              : transaction
+              : isEditing
                 ? 'Salvar alterações'
-                : 'Adicionar'}
+                : isProjected
+                  ? 'Confirmar lançamento'
+                  : 'Adicionar'}
           </button>
 
-          {transaction && (
+          {isEditing && (
             <button
               type="button"
               onClick={handleDelete}

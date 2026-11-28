@@ -56,9 +56,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="theme-color" content="#F2E8DC" />
       </head>
-      <body className="bg-earth text-bark font-sans min-h-screen pb-24 antialiased">
+      <body className="bg-earth text-bark font-sans min-h-screen pb-24 antialiased overflow-x-hidden">
         <PrivacyProvider>
-          <main className="max-w-lg mx-auto px-4 pt-safe">
+          <main className="max-w-lg mx-auto px-4 pt-safe min-w-0 overflow-x-hidden">
             {children}
           </main>
           <BottomNav />

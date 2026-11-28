@@ -172,23 +172,23 @@ export default function PeriodSelector({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div>
+        <div className="grid grid-cols-2 gap-3 min-w-0 w-full">
+          <div className="min-w-0 overflow-hidden">
             <label className="text-[11px] font-medium text-stone mb-1 block">Início</label>
             <input
               type="date"
               value={startVal}
               onChange={(e) => handleCustomDates(e.target.value, endVal)}
-              className="w-full bg-sand border border-pebble rounded-xl px-3 py-2 text-sm text-bark focus:outline-none focus:border-bark"
+              className="w-full min-w-0 max-w-full h-[42px] appearance-none bg-sand border border-pebble rounded-xl px-2.5 py-2 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
             />
           </div>
-          <div>
+          <div className="min-w-0 overflow-hidden">
             <label className="text-[11px] font-medium text-stone mb-1 block">Fim</label>
             <input
               type="date"
               value={endVal}
               onChange={(e) => handleCustomDates(startVal, e.target.value)}
-              className="w-full bg-sand border border-pebble rounded-xl px-3 py-2 text-sm text-bark focus:outline-none focus:border-bark"
+              className="w-full min-w-0 max-w-full h-[42px] appearance-none bg-sand border border-pebble rounded-xl px-2.5 py-2 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
             />
           </div>
         </div>

@@ -287,7 +287,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6 py-5">
+    <div className="space-y-6 py-5 min-w-0 overflow-x-hidden">
       {/* Header */}
       <div className="flex items-center gap-3">
         <Link
@@ -349,7 +349,7 @@ export default function SettingsPage() {
                 value={goalInput}
                 onChange={(e) => setGoalInput(e.target.value)}
                 placeholder="15000"
-                className="w-full bg-transparent text-sm text-bark font-medium focus:outline-none tabular-nums"
+                className="w-full min-w-0 bg-transparent text-base sm:text-sm text-bark font-medium focus:outline-none tabular-nums"
                 aria-label="Valor da meta"
               />
             </div>
@@ -397,7 +397,7 @@ export default function SettingsPage() {
               placeholder="Nome da categoria"
               value={newCategoryName}
               onChange={(e) => setNewCategoryName(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+              className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
             />
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -594,12 +594,12 @@ export default function SettingsPage() {
       </section>
 
       {/* Integração Apple Pay */}
-      <section className="space-y-3">
+      <section className="space-y-3 min-w-0">
         <h2 className="text-stone text-xs font-medium uppercase tracking-wider px-1">
           Integração Apple Pay
         </h2>
-        <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-4 min-w-0 overflow-hidden">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-stone font-medium">Status</span>
             <span
               className={`inline-flex items-center gap-1.5 text-xs font-medium ${
@@ -615,12 +615,12 @@ export default function SettingsPage() {
             </span>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="text-[11px] font-medium text-stone mb-1.5 block">
               URL da API
             </label>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 text-xs bg-sand border border-pebble rounded-xl p-2.5 text-bark break-all font-mono">
+            <div className="flex items-center gap-2 min-w-0 w-full">
+              <code className="min-w-0 w-0 flex-1 text-xs bg-sand border border-pebble rounded-xl p-2.5 text-bark break-all [overflow-wrap:anywhere] font-mono">
                 {typeof window !== 'undefined'
                   ? `${window.location.origin}/api/apple-pay`
                   : '/api/apple-pay'}
@@ -648,12 +648,12 @@ export default function SettingsPage() {
           </div>
 
           {apiKey && (
-            <div>
+            <div className="min-w-0">
               <label className="text-[11px] font-medium text-stone mb-1.5 block">
                 Chave API
               </label>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 text-xs bg-sand border border-pebble rounded-xl p-2.5 text-bark break-all font-mono">
+              <div className="flex items-center gap-2 min-w-0 w-full">
+                <code className="min-w-0 w-0 flex-1 text-xs bg-sand border border-pebble rounded-xl p-2.5 text-bark break-all [overflow-wrap:anywhere] font-mono">
                   {apiKey}
                 </code>
                 <button

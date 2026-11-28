@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest } from '@/lib/auth';
 import { getUserStore, saveUserStores } from '@/lib/mock-data';
-import { processRecurringForUser } from '@/lib/recurring';
+import { processRecurringForUser, syncAndMaterializeRecurring } from '@/lib/recurring';
 import { RecurringTemplate } from '@/lib/types';
 
 export async function GET(request: NextRequest) {
@@ -11,6 +11,8 @@ export async function GET(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    await syncAndMaterializeRecurring(user.id);
 
     if (!isSupabaseConfigured()) {
       return NextResponse.json(getUserStore(user.id).recurringTemplates);

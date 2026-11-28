@@ -54,7 +54,8 @@ export default function Dashboard() {
 
   const fetchOverallBalance = useCallback(async () => {
     try {
-      const res = await fetch('/api/transactions');
+      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      const res = await fetch(`/api/transactions?endDate=${todayStr}`);
       if (res.ok) {
         const data = await res.json();
         if (typeof data?.summary?.balance === 'number') {

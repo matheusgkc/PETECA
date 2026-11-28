@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest } from '@/lib/auth';
 import { getUserStore, saveUserStores } from '@/lib/mock-data';
+import {
+  syncAndMaterializeRecurring,
+  projectRecurringForPeriod,
+  registerRecurringTemplateForTransaction,
+  deactivateMatchingRecurringTemplate,
+} from '@/lib/recurring';
 import { Transaction } from '@/lib/types';
 
 export async function GET(request: NextRequest) {
@@ -19,10 +25,10 @@ export async function GET(request: NextRequest) {
     const source = searchParams.get('source');
     const search = searchParams.get('search');
 
-    if (!isSupabaseConfigured()) {
-      const store = getUserStore(user.id);
-      let filtered = [...store.transactions];
+    const activeTemplates = await syncAndMaterializeRecurring(user.id);
 
+    const applyFilters = (list: Transaction[]) => {
+      let filtered = list;
       if (startDate) filtered = filtered.filter((t) => t.date >= startDate);
       if (endDate) filtered = filtered.filter((t) => t.date <= endDate);
       if (type) filtered = filtered.filter((t) => t.type === type);
@@ -36,23 +42,35 @@ export async function GET(request: NextRequest) {
             (t.merchant && t.merchant.toLowerCase().includes(q))
         );
       }
+      return filtered;
+    };
 
-      filtered.sort((a, b) => {
+    if (!isSupabaseConfigured()) {
+      const store = getUserStore(user.id);
+      const projected = projectRecurringForPeriod(
+        activeTemplates,
+        store.transactions,
+        startDate,
+        endDate
+      );
+      const combined = applyFilters([...store.transactions, ...projected]);
+
+      combined.sort((a, b) => {
         const dateCmp = b.date.localeCompare(a.date);
         if (dateCmp !== 0) return dateCmp;
         return (b.time || '').localeCompare(a.time || '');
       });
 
-      const totalIncome = filtered
+      const totalIncome = combined
         .filter((t) => t.type === 'income')
         .reduce((sum, t) => sum + Number(t.amount), 0);
-      const totalExpense = filtered
+      const totalExpense = combined
         .filter((t) => t.type === 'expense')
         .reduce((sum, t) => sum + Number(t.amount), 0);
       const balance = totalIncome - totalExpense;
 
       return NextResponse.json({
-        transactions: filtered,
+        transactions: combined,
         summary: { totalIncome, totalExpense, balance },
       });
     }
@@ -80,10 +98,23 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    const transactions = (rawTransactions || []).map((t) => ({
+    const realTransactions: Transaction[] = (rawTransactions || []).map((t) => ({
       ...t,
       amount: Number(t.amount),
     }));
+
+    const projectedAll = projectRecurringForPeriod(
+      activeTemplates,
+      realTransactions,
+      startDate,
+      endDate
+    );
+    const projectedFiltered = applyFilters(projectedAll);
+    const transactions = [...realTransactions, ...projectedFiltered].sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      return (b.time || '').localeCompare(a.time || '');
+    });
 
     const totalIncome = transactions
       .filter((t) => t.type === 'income')
@@ -116,6 +147,13 @@ export async function POST(request: NextRequest) {
     const cleanMerchant = typeof merchant === 'string' ? merchant.trim() : null;
     const isFixedNormalized =
       transactionData.type === 'expense' ? Boolean(transactionData.is_fixed) : false;
+    const isRecurring = Boolean(transactionData.is_recurring);
+    const interval = (transactionData.recurrence_interval || 'monthly') as
+      | 'daily'
+      | 'weekly'
+      | 'monthly'
+      | 'yearly';
+    const txDate = transactionData.date || new Date().toISOString().split('T')[0];
 
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
@@ -128,12 +166,12 @@ export async function POST(request: NextRequest) {
         category_id: transactionData.category_id || '',
         category: cat,
         merchant: cleanMerchant,
-        date: transactionData.date || new Date().toISOString().split('T')[0],
+        date: txDate,
         time: transactionData.time || new Date().toTimeString().split(' ')[0],
         is_fixed: isFixedNormalized,
-        is_recurring: Boolean(transactionData.is_recurring),
-        recurrence_interval: transactionData.recurrence_interval || null,
-        recurrence_day: transactionData.recurrence_day || null,
+        is_recurring: isRecurring,
+        recurrence_interval: isRecurring ? interval : null,
+        recurrence_day: isRecurring ? Number(txDate.split('-')[2]) : null,
         source: transactionData.source || 'manual',
         notes: transactionData.notes || null,
         created_at: new Date().toISOString(),
@@ -159,6 +197,19 @@ export async function POST(request: NextRequest) {
       }
 
       saveUserStores();
+
+      if (isRecurring) {
+        await registerRecurringTemplateForTransaction(user.id, {
+          type: newTx.type,
+          amount: newTx.amount,
+          description: newTx.description,
+          category_id: newTx.category_id || null,
+          date: newTx.date,
+          recurrence_interval: interval,
+        });
+        await syncAndMaterializeRecurring(user.id);
+      }
+
       return NextResponse.json(newTx, { status: 201 });
     }
 
@@ -168,7 +219,11 @@ export async function POST(request: NextRequest) {
       .insert({
         ...transactionData,
         user_id: user.id,
+        date: txDate,
         is_fixed: isFixedNormalized,
+        is_recurring: isRecurring,
+        recurrence_interval: isRecurring ? interval : null,
+        recurrence_day: isRecurring ? Number(txDate.split('-')[2]) : null,
         merchant: cleanMerchant || null,
         category_id: transactionData.category_id || null,
       })
@@ -207,6 +262,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (isRecurring) {
+      await registerRecurringTemplateForTransaction(user.id, {
+        type: transaction.type,
+        amount: Number(transaction.amount),
+        description: transaction.description,
+        category_id: transaction.category_id,
+        date: transaction.date,
+        recurrence_interval: interval,
+      });
+      await syncAndMaterializeRecurring(user.id);
+    }
+
     return NextResponse.json(
       { ...transaction, amount: Number(transaction.amount) },
       { status: 201 }
@@ -241,22 +308,45 @@ export async function PUT(request: NextRequest) {
       const store = getUserStore(user.id);
       const idx = store.transactions.findIndex((t) => t.id === id);
       if (idx !== -1) {
+        const prevTx = store.transactions[idx];
         const cat = updates.category_id
           ? store.categories.find((c) => c.id === updates.category_id)
-          : store.transactions[idx].category;
+          : prevTx.category;
         store.transactions[idx] = {
-          ...store.transactions[idx],
+          ...prevTx,
           ...updates,
           category: cat,
           updated_at: new Date().toISOString(),
         };
+        const updated = store.transactions[idx];
         saveUserStores();
-        return NextResponse.json(store.transactions[idx]);
+
+        if (updated.is_recurring && updated.recurrence_interval) {
+          await registerRecurringTemplateForTransaction(user.id, {
+            type: updated.type,
+            amount: Number(updated.amount),
+            description: updated.description,
+            category_id: updated.category_id || null,
+            date: updated.date,
+            recurrence_interval: updated.recurrence_interval,
+          });
+        } else if (prevTx.is_recurring && updates.is_recurring === false) {
+          await deactivateMatchingRecurringTemplate(user.id, prevTx);
+        }
+
+        return NextResponse.json(updated);
       }
       return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
     }
 
     const supabase = createServerClient();
+    const { data: prevTx } = await supabase
+      .from('transactions')
+      .select('id, type, description, is_recurring, recurrence_interval')
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
     const { data: transaction, error } = await supabase
       .from('transactions')
       .update({ ...updates, updated_at: new Date().toISOString() })
@@ -267,6 +357,19 @@ export async function PUT(request: NextRequest) {
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    if (transaction.is_recurring && transaction.recurrence_interval) {
+      await registerRecurringTemplateForTransaction(user.id, {
+        type: transaction.type,
+        amount: Number(transaction.amount),
+        description: transaction.description,
+        category_id: transaction.category_id,
+        date: transaction.date,
+        recurrence_interval: transaction.recurrence_interval,
+      });
+    } else if (prevTx?.is_recurring && updates.is_recurring === false) {
+      await deactivateMatchingRecurringTemplate(user.id, prevTx);
     }
 
     return NextResponse.json({
@@ -299,13 +402,23 @@ export async function DELETE(request: NextRequest) {
       const store = getUserStore(user.id);
       const idx = store.transactions.findIndex((t) => t.id === id);
       if (idx !== -1) {
-        store.transactions.splice(idx, 1);
+        const [removed] = store.transactions.splice(idx, 1);
         saveUserStores();
+        if (removed?.is_recurring && removed.source !== 'recurring') {
+          await deactivateMatchingRecurringTemplate(user.id, removed);
+        }
       }
       return NextResponse.json({ success: true });
     }
 
     const supabase = createServerClient();
+    const { data: existing } = await supabase
+      .from('transactions')
+      .select('id, type, description, is_recurring, recurrence_interval, source')
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
     const { error } = await supabase
       .from('transactions')
       .delete()
@@ -314,6 +427,10 @@ export async function DELETE(request: NextRequest) {
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    if (existing?.is_recurring && existing.source !== 'recurring') {
+      await deactivateMatchingRecurringTemplate(user.id, existing);
     }
 
     return NextResponse.json({ success: true });
