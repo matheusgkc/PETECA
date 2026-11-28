@@ -1,0 +1,18 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+
+# environment variables
+.env.local
+
+# vercel
+.vercel
+
+# PWA generated files
+public/sw.js
+public/workbox-*.js
+
+# local persisted app data
+.peteca-db.json

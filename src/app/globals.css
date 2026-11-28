@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+  color-scheme: light;
+}
+
+body {
+  background-color: #F2E8DC;
+  color: #2C1A0E;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  touch-action: manipulation;
+  letter-spacing: -0.01em;
+}
+
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+::selection {
+  background-color: rgba(92, 61, 30, 0.18);
+  color: #2C1A0E;
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(92, 61, 30, 0.2);
+  border-radius: 4px;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.hide-values .value {
+  filter: blur(8px);
+  transition: filter 0.2s ease;
+  user-select: none;
+}
+
+.show-values .value {
+  filter: blur(0);
+  transition: filter 0.2s ease;
+}
+
+@supports (padding-top: env(safe-area-inset-top)) {
+  body {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+/* Nature-inspired inputs */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.5;
+  filter: sepia(0.5);
+}
+
+select option {
+  background-color: #FBF6F0;
+  color: #2C1A0E;
+}

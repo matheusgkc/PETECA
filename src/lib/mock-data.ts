@@ -1,0 +1,300 @@
+import fs from 'fs';
+import path from 'path';
+import { Category, Transaction, RecurringTemplate } from './types';
+import { format, subDays, startOfMonth } from 'date-fns';
+import type { UserId } from './auth';
+
+export function isSupabaseConfigured(): boolean {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  return Boolean(
+    url &&
+      url.startsWith('https://') &&
+      !url.includes('your_supabase_url') &&
+      key &&
+      key !== 'your_supabase_anon_key' &&
+      key.length > 20
+  );
+}
+
+// Pre-saved earthy categories
+export const initialCategories: Category[] = [
+  { id: 'cat-1', name: 'Alimentação', icon: 'utensils', color: '#C47A35', type: 'expense' },
+  { id: 'cat-2', name: 'Transporte', icon: 'car', color: '#4F6D7A', type: 'expense' },
+  { id: 'cat-3', name: 'Moradia', icon: 'home', color: '#7B4A2D', type: 'expense' },
+  { id: 'cat-4', name: 'Saúde', icon: 'heart-pulse', color: '#5F7A3A', type: 'expense' },
+  { id: 'cat-5', name: 'Educação', icon: 'book-open', color: '#D4A359', type: 'expense' },
+  { id: 'cat-6', name: 'Lazer', icon: 'gamepad-2', color: '#B85D43', type: 'expense' },
+  { id: 'cat-7', name: 'Compras', icon: 'shopping-bag', color: '#8C6D46', type: 'expense' },
+  { id: 'cat-8', name: 'Assinaturas', icon: 'smartphone', color: '#6B705C', type: 'expense' },
+  { id: 'cat-9', name: 'Investimentos', icon: 'trending-up', color: '#3A5A40', type: 'expense' },
+  { id: 'cat-10', name: 'Outros', icon: 'tag', color: '#9C8B7A', type: 'expense' },
+  { id: 'cat-11', name: 'Salário', icon: 'wallet', color: '#5F7A3A', type: 'income' },
+  { id: 'cat-12', name: 'Freelance', icon: 'briefcase', color: '#4F6D7A', type: 'income' },
+  { id: 'cat-13', name: 'Rendimentos', icon: 'sprout', color: '#3A5A40', type: 'income' },
+];
+
+export interface MerchantCategoryEntry {
+  id: string;
+  merchant_name: string;
+  category_id: string;
+  usage_count: number;
+}
+
+export interface UserStore {
+  categories: Category[];
+  transactions: Transaction[];
+  merchantCategories: MerchantCategoryEntry[];
+  recurringTemplates: RecurringTemplate[];
+  treeGoal: number;
+}
+
+type StoresMap = Record<UserId, UserStore>;
+
+function buildMatheusInitialStore(): UserStore {
+  const today = new Date();
+  const todayStr = format(today, 'yyyy-MM-dd');
+  const yesterdayStr = format(subDays(today, 1), 'yyyy-MM-dd');
+  const twoDaysAgoStr = format(subDays(today, 2), 'yyyy-MM-dd');
+  const fiveDaysAgoStr = format(subDays(today, 5), 'yyyy-MM-dd');
+  const tenDaysAgoStr = format(subDays(today, 10), 'yyyy-MM-dd');
+  const cats = initialCategories.map((c) => ({ ...c }));
+
+  return {
+    categories: cats,
+    transactions: [
+      {
+        id: 'tx-1',
+        type: 'income',
+        amount: 8500.0,
+        description: 'Salário Mensal',
+        category_id: 'cat-11',
+        category: cats.find((c) => c.id === 'cat-11'),
+        merchant: 'Empresa Tecnologia Ltda',
+        date: format(startOfMonth(today), 'yyyy-MM-dd'),
+        time: '09:00:00',
+        is_fixed: false,
+        is_recurring: true,
+        recurrence_interval: 'monthly',
+        recurrence_day: 5,
+        source: 'recurring',
+        notes: 'Pagamento CLT',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'tx-2',
+        type: 'expense',
+        amount: 2200.0,
+        description: 'Aluguel do Apartamento',
+        category_id: 'cat-3',
+        category: cats.find((c) => c.id === 'cat-3'),
+        merchant: 'Imobiliária Central',
+        date: tenDaysAgoStr,
+        time: '10:15:00',
+        is_fixed: true,
+        is_recurring: true,
+        recurrence_interval: 'monthly',
+        recurrence_day: 10,
+        source: 'manual',
+        notes: 'Boleto pago via banco',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'tx-3',
+        type: 'expense',
+        amount: 145.8,
+        description: 'Pão de Açúcar Supermercado',
+        category_id: 'cat-1',
+        category: cats.find((c) => c.id === 'cat-1'),
+        merchant: 'Pão de Açúcar',
+        date: fiveDaysAgoStr,
+        time: '18:42:00',
+        is_fixed: false,
+        is_recurring: false,
+        recurrence_interval: null,
+        recurrence_day: null,
+        source: 'apple_pay',
+        notes: 'Compras da semana',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'tx-4',
+        type: 'expense',
+        amount: 32.5,
+        description: 'Uber Viagem',
+        category_id: 'cat-2',
+        category: cats.find((c) => c.id === 'cat-2'),
+        merchant: 'Uber',
+        date: twoDaysAgoStr,
+        time: '14:20:00',
+        is_fixed: false,
+        is_recurring: false,
+        recurrence_interval: null,
+        recurrence_day: null,
+        source: 'apple_pay',
+        notes: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'tx-5',
+        type: 'expense',
+        amount: 49.9,
+        description: 'Padaria Bella Paulista',
+        category_id: 'cat-1',
+        category: cats.find((c) => c.id === 'cat-1'),
+        merchant: 'Padaria Bella Paulista',
+        date: yesterdayStr,
+        time: '08:35:00',
+        is_fixed: false,
+        is_recurring: false,
+        recurrence_interval: null,
+        recurrence_day: null,
+        source: 'apple_pay',
+        notes: 'Café da manhã',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'tx-6',
+        type: 'expense',
+        amount: 18.0,
+        description: 'Café Starbucks',
+        category_id: 'cat-1',
+        category: cats.find((c) => c.id === 'cat-1'),
+        merchant: 'Starbucks',
+        date: todayStr,
+        time: '11:15:00',
+        is_fixed: false,
+        is_recurring: false,
+        recurrence_interval: null,
+        recurrence_day: null,
+        source: 'apple_pay',
+        notes: 'Expresso + Pão de queijo',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'tx-7',
+        type: 'income',
+        amount: 1200.0,
+        description: 'Projeto Freelance Next.js',
+        category_id: 'cat-12',
+        category: cats.find((c) => c.id === 'cat-12'),
+        merchant: 'Cliente Web',
+        date: yesterdayStr,
+        time: '16:00:00',
+        is_fixed: false,
+        is_recurring: false,
+        recurrence_interval: null,
+        recurrence_day: null,
+        source: 'manual',
+        notes: 'Parcela 1/2',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ],
+    merchantCategories: [
+      { id: 'mc-1', merchant_name: 'Pão de Açúcar', category_id: 'cat-1', usage_count: 5 },
+      { id: 'mc-2', merchant_name: 'Starbucks', category_id: 'cat-1', usage_count: 8 },
+      { id: 'mc-3', merchant_name: 'Uber', category_id: 'cat-2', usage_count: 12 },
+      { id: 'mc-4', merchant_name: 'Padaria Bella Paulista', category_id: 'cat-1', usage_count: 4 },
+    ],
+    recurringTemplates: [
+      {
+        id: 'rec-1',
+        type: 'expense',
+        amount: 2200.0,
+        description: 'Aluguel do Apartamento',
+        category_id: 'cat-3',
+        category: cats.find((c) => c.id === 'cat-3'),
+        recurrence_interval: 'monthly',
+        recurrence_day: 10,
+        next_date: format(new Date(today.getFullYear(), today.getMonth() + 1, 10), 'yyyy-MM-dd'),
+        is_active: true,
+      },
+      {
+        id: 'rec-2',
+        type: 'expense',
+        amount: 55.9,
+        description: 'Netflix Premium',
+        category_id: 'cat-8',
+        category: cats.find((c) => c.id === 'cat-8'),
+        recurrence_interval: 'monthly',
+        recurrence_day: 15,
+        next_date: format(new Date(today.getFullYear(), today.getMonth() + 1, 15), 'yyyy-MM-dd'),
+        is_active: true,
+      },
+      {
+        id: 'rec-3',
+        type: 'income',
+        amount: 8500.0,
+        description: 'Salário Mensal',
+        category_id: 'cat-11',
+        category: cats.find((c) => c.id === 'cat-11'),
+        recurrence_interval: 'monthly',
+        recurrence_day: 5,
+        next_date: format(new Date(today.getFullYear(), today.getMonth() + 1, 5), 'yyyy-MM-dd'),
+        is_active: true,
+      },
+    ],
+    treeGoal: 15000,
+  };
+}
+
+function buildJuliaInitialStore(): UserStore {
+  return {
+    categories: initialCategories.map((c) => ({ ...c })),
+    transactions: [],
+    merchantCategories: [],
+    recurringTemplates: [],
+    treeGoal: 15000,
+  };
+}
+
+const DB_FILE_PATH = path.join(process.cwd(), '.peteca-db.json');
+
+const globalForStores = globalThis as typeof globalThis & {
+  __petecaStores?: StoresMap;
+};
+
+function loadStores(): StoresMap {
+  if (globalForStores.__petecaStores) {
+    return globalForStores.__petecaStores;
+  }
+
+  let loaded: Partial<StoresMap> | null = null;
+  try {
+    if (fs.existsSync(DB_FILE_PATH)) {
+      const raw = fs.readFileSync(DB_FILE_PATH, 'utf8');
+      loaded = JSON.parse(raw) as Partial<StoresMap>;
+    }
+  } catch {
+    loaded = null;
+  }
+
+  const stores: StoresMap = {
+    matheus: loaded?.matheus ?? buildMatheusInitialStore(),
+    julia: loaded?.julia ?? buildJuliaInitialStore(),
+  };
+
+  globalForStores.__petecaStores = stores;
+  return stores;
+}
+
+export function getUserStore(userId: UserId): UserStore {
+  const stores = loadStores();
+  return stores[userId];
+}
+
+export function saveUserStores(): void {
+  const stores = loadStores();
+  try {
+    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(stores, null, 2), 'utf8');
+  } catch {
+    // Ignore filesystem persistence failure in read-only runtimes
+  }
+}
