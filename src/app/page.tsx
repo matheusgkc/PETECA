@@ -453,7 +453,7 @@ export default function Dashboard() {
       <div className="flex items-center justify-between">
         <div className="flex items-center">
           <img
-            src="/logos/logoaplicativo.png?v=5"
+            src="/logos/logoaplicativo.png?v=6"
             alt="PETECA"
             width={40}
             height={40}
