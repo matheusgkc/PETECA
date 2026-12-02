@@ -236,6 +236,8 @@ export async function GET(request: NextRequest) {
       totalShared,
       matheusPaid,
       juliaPaid,
+      matheusShare: Math.round(matheusShareTotal * 100) / 100,
+      juliaShare: Math.round(juliaShareTotal * 100) / 100,
       fromUser,
       toUser,
       transferAmount,

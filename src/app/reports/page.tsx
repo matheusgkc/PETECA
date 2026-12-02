@@ -3,14 +3,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { format, subMonths, addMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown, Download } from 'lucide-react';
+import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown } from 'lucide-react';
 import MonthlyReportComponent from '@/components/MonthlyReport';
 import IncomeExpenseChart from '@/components/IncomeExpenseChart';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import { MonthlyReport, Transaction } from '@/lib/types';
 import { formatCurrency } from '@/lib/utils';
-import { downloadTransactionsCsv } from '@/lib/csv';
 
 export default function ReportsPage() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -104,20 +103,7 @@ export default function ReportsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="font-display text-bark text-2xl font-medium tracking-tight">Relatórios</h1>
-        <div className="flex items-center gap-2">
-          <EyeToggle />
-          {monthTransactions.length > 0 && (
-            <button
-              type="button"
-              onClick={() => downloadTransactionsCsv(monthTransactions, `peteca-${monthStr}`)}
-              className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
-              aria-label="Exportar CSV"
-              title="Exportar CSV"
-            >
-              <Download className="w-[18px] h-[18px]" strokeWidth={1.8} />
-            </button>
-          )}
-        </div>
+        <EyeToggle />
       </div>
 
       {/* Month Selector */}

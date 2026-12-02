@@ -11,7 +11,6 @@ interface BalanceCardProps {
   totalExpense?: number;
   expense?: number;
   balance: number;
-  realizedBalance?: number | null;
   showToggle?: boolean;
 }
 
@@ -21,7 +20,6 @@ export default function BalanceCard({
   totalExpense,
   expense,
   balance,
-  realizedBalance,
   showToggle = true,
 }: BalanceCardProps) {
   const resolvedIncome = totalIncome ?? income ?? 0;
@@ -70,20 +68,6 @@ export default function BalanceCard({
           </div>
         </div>
       </div>
-
-      {typeof realizedBalance === 'number' &&
-        Math.abs(realizedBalance - balance) >= 0.01 && (
-          <div className="mt-3 pt-3 border-t border-pebble/70 flex items-center justify-between text-xs">
-            <span className="text-stone">Realizado até hoje</span>
-            <span
-              className={`font-semibold tabular-nums ${
-                realizedBalance >= 0 ? 'text-moss' : 'text-clay'
-              }`}
-            >
-              {valuesHidden ? '••••' : formatCurrency(realizedBalance)}
-            </span>
-          </div>
-        )}
     </div>
   );
 }

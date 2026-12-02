@@ -274,6 +274,7 @@ export async function POST(request: NextRequest) {
       wallet_id,
       due_date: rawDueDate,
       is_shared,
+      shared_paid_by: rawSharedPaidBy,
       is_paid,
       payment_status,
       needs_review,
@@ -306,6 +307,12 @@ export async function POST(request: NextRequest) {
     const baseAmount = Number(transactionData.amount);
     const cleanWalletId = typeof wallet_id === 'string' && wallet_id ? wallet_id : null;
     const isSharedFlag = transactionData.type === 'expense' && Boolean(is_shared);
+    const sharedPayerId: UserId =
+      rawSharedPaidBy === 'julia' || rawSharedPaidBy === 'matheus'
+        ? rawSharedPaidBy
+        : user.id;
+    const creatorWalletId =
+      isSharedFlag && sharedPayerId !== user.id ? null : cleanWalletId;
     const explicitPaymentStatus =
       payment_status === 'paid' ||
       payment_status === 'overdue' ||
@@ -383,8 +390,8 @@ export async function POST(request: NextRequest) {
           description: desc,
           category_id: transactionData.category_id || '',
           category: cat,
-          wallet_id: cleanWalletId,
-          wallet,
+          wallet_id: creatorWalletId,
+          wallet: creatorWalletId ? wallet : undefined,
           merchant: cleanMerchant,
           date: d,
           due_date: dueD,
@@ -397,7 +404,7 @@ export async function POST(request: NextRequest) {
           installment_number: totalInstallments > 1 ? i + 1 : null,
           installment_total: totalInstallments > 1 ? totalInstallments : null,
           is_shared: isSharedFlag,
-          shared_paid_by: isSharedFlag ? user.id : null,
+          shared_paid_by: isSharedFlag ? sharedPayerId : null,
           shared_split_ratio: 0.5,
           shared_group_id: sharedGroupId,
           shared_total_amount: isSharedFlag ? fullAmount : null,
@@ -496,7 +503,7 @@ export async function POST(request: NextRequest) {
         amount: myShare,
         description: desc,
         category_id: transactionData.category_id || null,
-        wallet_id: cleanWalletId,
+        wallet_id: creatorWalletId,
         merchant: cleanMerchant || null,
         date: d,
         due_date: dueD,
@@ -509,7 +516,7 @@ export async function POST(request: NextRequest) {
         installment_number: totalInstallments > 1 ? i + 1 : null,
         installment_total: totalInstallments > 1 ? totalInstallments : null,
         is_shared: isSharedFlag,
-        shared_paid_by: isSharedFlag ? user.id : null,
+        shared_paid_by: isSharedFlag ? sharedPayerId : null,
         shared_split_ratio: 0.5,
         shared_group_id: sharedGroupId,
         shared_total_amount: isSharedFlag ? fullAmount : null,
@@ -541,7 +548,7 @@ export async function POST(request: NextRequest) {
           installment_number: totalInstallments > 1 ? i + 1 : null,
           installment_total: totalInstallments > 1 ? totalInstallments : null,
           is_shared: true,
-          shared_paid_by: user.id,
+          shared_paid_by: sharedPayerId,
           shared_split_ratio: 0.5,
           shared_group_id: sharedGroupId,
           shared_total_amount: fullAmount,

@@ -104,6 +104,30 @@ export interface SharedSettlement {
   settled_at: string;
 }
 
+export type WishlistPriority = 'alta' | 'media' | 'baixa';
+
+export interface WishlistItem {
+  id: string;
+  title: string;
+  url?: string | null;
+  image_url?: string | null;
+  store_name?: string | null;
+  initial_price?: number | null;
+  current_price?: number | null;
+  previous_price?: number | null;
+  target_price?: number | null;
+  lowest_price?: number | null;
+  priority: WishlistPriority;
+  notes?: string | null;
+  added_by: 'matheus' | 'julia';
+  status: 'wanted' | 'bought';
+  bought_at?: string | null;
+  shared_group_id?: string | null;
+  last_checked_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface TransactionFormData {
   type: 'income' | 'expense';
   amount: number;
@@ -119,6 +143,7 @@ export interface TransactionFormData {
   installments?: number;
   installment_amount_mode?: 'per_installment' | 'total';
   is_shared?: boolean;
+  shared_paid_by?: string | null;
   is_paid?: boolean;
   payment_status?: PaymentStatus | null;
   needs_review?: boolean;

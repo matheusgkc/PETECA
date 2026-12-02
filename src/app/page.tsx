@@ -12,6 +12,10 @@ import {
   Plus,
   PiggyBank,
   Trash2,
+  AlertTriangle,
+  CalendarClock,
+  ArrowDownLeft,
+  ChevronRight,
 } from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import BalanceCard from '@/components/BalanceCard';
@@ -322,14 +326,10 @@ export default function Dashboard() {
   };
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const isOngoingMonth =
-    period.type === 'month' &&
-    period.startDate <= todayStr &&
-    period.endDate > todayStr;
 
-  const { actualTotals, fullTotals } = useMemo(() => {
+  const fullTotals = useMemo(() => {
     const countable = transactions.filter((t) => !t.is_disabled_recurring);
-    const full = countable.reduce(
+    return countable.reduce(
       (acc, t) => {
         if (t.type === 'income') acc.income += Number(t.amount);
         else acc.expense += Number(t.amount);
@@ -337,24 +337,7 @@ export default function Dashboard() {
       },
       { income: 0, expense: 0 }
     );
-    const actual = isOngoingMonth
-      ? countable
-          .filter((t) => t.date <= todayStr)
-          .reduce(
-            (acc, t) => {
-              if (t.type === 'income') acc.income += Number(t.amount);
-              else acc.expense += Number(t.amount);
-              return acc;
-            },
-            { income: 0, expense: 0 }
-          )
-      : full;
-    return { actualTotals: actual, fullTotals: full };
-  }, [transactions, isOngoingMonth, todayStr]);
-
-  const realizedMonthBalance = isOngoingMonth
-    ? actualTotals.income - actualTotals.expense
-    : null;
+  }, [transactions]);
 
   const activeWallets = useMemo(
     () => wallets.filter((w) => w.is_active !== false),
@@ -363,19 +346,38 @@ export default function Dashboard() {
 
   const dueSummary = useMemo(() => {
     let overdueCount = 0;
+    let overdueTotal = 0;
     let upcomingCount = 0;
+    let upcomingTotal = 0;
+    let receivableCount = 0;
     let receivableTotal = 0;
     for (const t of transactions) {
       if (t.is_disabled_recurring) continue;
       const st = getPaymentStatus(t, todayStr);
+      const amt = Number(t.amount);
       if (t.type === 'income') {
-        if (st !== 'paid') receivableTotal += Number(t.amount);
+        if (st !== 'paid') {
+          receivableCount++;
+          receivableTotal += amt;
+        }
       } else {
-        if (st === 'overdue') overdueCount++;
-        else if (st === 'upcoming') upcomingCount++;
+        if (st === 'overdue') {
+          overdueCount++;
+          overdueTotal += amt;
+        } else if (st === 'upcoming') {
+          upcomingCount++;
+          upcomingTotal += amt;
+        }
       }
     }
-    return { overdueCount, upcomingCount, receivableTotal };
+    return {
+      overdueCount,
+      overdueTotal,
+      upcomingCount,
+      upcomingTotal,
+      receivableCount,
+      receivableTotal,
+    };
   }, [transactions, todayStr]);
 
   const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
@@ -493,7 +495,6 @@ export default function Dashboard() {
           income={fullTotals.income}
           expense={fullTotals.expense}
           balance={fullTotals.income - fullTotals.expense}
-          realizedBalance={realizedMonthBalance}
           showToggle={false}
         />
       )}
@@ -501,42 +502,104 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <QuickActions onNewTransaction={handleNewTransaction} />
 
-      {/* Due / Overdue / Receivable Quick Strip */}
+      {/* Due / Overdue / Receivable Summary Card */}
       {(dueSummary.overdueCount > 0 ||
         dueSummary.upcomingCount > 0 ||
         dueSummary.receivableTotal > 0) && (
-        <div className="flex flex-wrap gap-2">
-          {dueSummary.overdueCount > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <p className="text-stone text-xs font-medium uppercase tracking-wider">
+              Acompanhamento do período
+            </p>
             <Link
-              href="/transactions?status=overdue"
-              className="flex-1 min-w-[110px] bg-clay/10 border border-clay/35 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-clay"
+              href="/transactions"
+              className="text-moss text-xs font-medium hover:text-bark transition-colors"
             >
-              <span>Vencidos</span>
-              <span className="font-semibold tabular-nums">{dueSummary.overdueCount}</span>
+              Ver extrato
             </Link>
-          )}
-          {dueSummary.upcomingCount > 0 && (
-            <Link
-              href="/transactions?status=upcoming"
-              className="flex-1 min-w-[110px] bg-cream border border-pebble rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-bark"
-            >
-              <span>A vencer</span>
-              <span className="font-semibold tabular-nums text-[#9A6B20]">
-                {dueSummary.upcomingCount}
-              </span>
-            </Link>
-          )}
-          {dueSummary.receivableTotal > 0 && (
-            <Link
-              href="/transactions?status=receivable"
-              className="flex-1 min-w-[130px] bg-moss/10 border border-moss/30 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-moss"
-            >
-              <span>A receber</span>
-              <span className="font-semibold tabular-nums">
-                {valuesHidden ? '••••' : formatCurrency(dueSummary.receivableTotal, true)}
-              </span>
-            </Link>
-          )}
+          </div>
+
+          <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden shadow-sm">
+            {dueSummary.overdueCount > 0 && (
+              <Link
+                href="/transactions?status=overdue"
+                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-sand/40 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-clay/12 text-clay flex items-center justify-center shrink-0">
+                    <AlertTriangle size={17} strokeWidth={1.9} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-bark">Contas vencidas</p>
+                    <p className="text-[11px] text-clay">
+                      {dueSummary.overdueCount}{' '}
+                      {dueSummary.overdueCount === 1 ? 'conta atrasada' : 'contas atrasadas'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="value text-sm font-semibold text-clay tabular-nums">
+                    {valuesHidden ? '••••' : formatCurrency(dueSummary.overdueTotal, true)}
+                  </span>
+                  <ChevronRight size={15} className="text-stone" />
+                </div>
+              </Link>
+            )}
+
+            {dueSummary.upcomingCount > 0 && (
+              <Link
+                href="/transactions?status=upcoming"
+                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-sand/40 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#D4A359]/15 text-[#9A6B20] flex items-center justify-center shrink-0">
+                    <CalendarClock size={17} strokeWidth={1.9} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-bark">Contas a vencer</p>
+                    <p className="text-[11px] text-stone">
+                      {dueSummary.upcomingCount}{' '}
+                      {dueSummary.upcomingCount === 1 ? 'conta programada' : 'contas programadas'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="value text-sm font-semibold text-[#9A6B20] tabular-nums">
+                    {valuesHidden ? '••••' : formatCurrency(dueSummary.upcomingTotal, true)}
+                  </span>
+                  <ChevronRight size={15} className="text-stone" />
+                </div>
+              </Link>
+            )}
+
+            {dueSummary.receivableTotal > 0 && (
+              <Link
+                href="/transactions?status=receivable"
+                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-sand/40 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-moss/12 text-moss flex items-center justify-center shrink-0">
+                    <ArrowDownLeft size={17} strokeWidth={1.9} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-bark">Entradas a receber</p>
+                    <p className="text-[11px] text-stone">
+                      {dueSummary.receivableCount}{' '}
+                      {dueSummary.receivableCount === 1
+                        ? 'recebimento previsto'
+                        : 'recebimentos previstos'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="value text-sm font-semibold text-moss tabular-nums">
+                    {valuesHidden ? '••••' : `+${formatCurrency(dueSummary.receivableTotal, true)}`}
+                  </span>
+                  <ChevronRight size={15} className="text-stone" />
+                </div>
+              </Link>
+            )}
+          </div>
         </div>
       )}
 

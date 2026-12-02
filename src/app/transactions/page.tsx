@@ -6,8 +6,6 @@ import {
   Search,
   Plus,
   SlidersHorizontal,
-  Download,
-  Upload,
   CheckCircle2,
   AlertTriangle,
   CalendarClock,
@@ -16,7 +14,6 @@ import {
 import PeriodSelector from '@/components/PeriodSelector';
 import TransactionList from '@/components/TransactionList';
 import TransactionModal from '@/components/TransactionModal';
-import ImportCsvModal from '@/components/ImportCsvModal';
 import EyeToggle from '@/components/EyeToggle';
 import BranchIcon from '@/components/BranchIcon';
 import EmptyState from '@/components/EmptyState';
@@ -28,7 +25,6 @@ import {
   getPaymentStatus,
   getTodayLocalDate,
 } from '@/lib/utils';
-import { downloadTransactionsCsv } from '@/lib/csv';
 
 type FilterTab = 'all' | 'income' | 'expense' | 'apple_pay';
 type NatureFilter = 'all' | 'fixed' | 'variable' | 'installment' | 'recurring';
@@ -53,7 +49,6 @@ export default function TransactionsPage() {
   const [sortBy, setSortBy] = useState<SortOption>('insertion');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isImportOpen, setIsImportOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
 
@@ -287,25 +282,6 @@ export default function TransactionsPage() {
           <EyeToggle />
           <button
             type="button"
-            onClick={() => setIsImportOpen(true)}
-            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
-            aria-label="Importar CSV"
-            title="Importar CSV"
-          >
-            <Upload className="w-[18px] h-[18px]" strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
-            onClick={() => downloadTransactionsCsv(filteredTransactions)}
-            disabled={filteredTransactions.length === 0}
-            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors disabled:opacity-40"
-            aria-label="Exportar CSV"
-            title="Exportar CSV"
-          >
-            <Download className="w-[18px] h-[18px]" strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
             onClick={() => fetchTransactions()}
             className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
             aria-label="Atualizar extrato"
@@ -319,27 +295,53 @@ export default function TransactionsPage() {
       {/* Period Selector */}
       <PeriodSelector period={period} onChange={handlePeriodChange} />
 
-      {/* Summary Strip */}
+      {/* Summary Strip (clicável como filtro de Entradas / Saídas / Todas) */}
       <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
-        <div className="px-3 py-3 text-center">
-          <p className="text-stone text-xs mb-0.5 inline-flex items-center justify-center gap-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab((t) => (t === 'income' ? 'all' : 'income'))}
+          className={`px-3 py-3 text-center transition-colors ${
+            activeTab === 'income' ? 'bg-moss/10' : 'hover:bg-sand/40'
+          }`}
+        >
+          <p
+            className={`text-xs mb-0.5 inline-flex items-center justify-center gap-1 ${
+              activeTab === 'income' ? 'text-moss font-medium' : 'text-stone'
+            }`}
+          >
             <BranchIcon type="income" size={13} className="text-moss" />
             <span>Entradas</span>
           </p>
           <p className="value text-moss font-semibold text-sm tabular-nums truncate">
             {formatCurrency(summary.income, true)}
           </p>
-        </div>
-        <div className="px-3 py-3 text-center">
-          <p className="text-stone text-xs mb-0.5 inline-flex items-center justify-center gap-1">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab((t) => (t === 'expense' ? 'all' : 'expense'))}
+          className={`px-3 py-3 text-center transition-colors ${
+            activeTab === 'expense' ? 'bg-clay/10' : 'hover:bg-sand/40'
+          }`}
+        >
+          <p
+            className={`text-xs mb-0.5 inline-flex items-center justify-center gap-1 ${
+              activeTab === 'expense' ? 'text-clay font-medium' : 'text-stone'
+            }`}
+          >
             <BranchIcon type="expense" size={13} className="text-clay" />
             <span>Saídas</span>
           </p>
           <p className="value text-clay font-semibold text-sm tabular-nums truncate">
             {formatCurrency(summary.expense, true)}
           </p>
-        </div>
-        <div className="px-3 py-3 text-center">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('all')}
+          className="px-3 py-3 text-center transition-colors hover:bg-sand/40"
+        >
           <p className="text-stone text-xs mb-0.5">Saldo</p>
           <p
             className={`value font-semibold text-sm tabular-nums truncate ${
@@ -348,7 +350,7 @@ export default function TransactionsPage() {
           >
             {formatCurrency(summary.balance)}
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Expense Status Strip (Pagos / Vencidos / A vencer) */}
@@ -651,15 +653,6 @@ export default function TransactionsPage() {
         wallets={wallets}
         type={transactionType}
         onSaved={handleTransactionSaved}
-      />
-
-      {/* Import CSV Modal */}
-      <ImportCsvModal
-        isOpen={isImportOpen}
-        onClose={() => setIsImportOpen(false)}
-        onImported={fetchTransactions}
-        categories={categories}
-        wallets={wallets}
       />
     </div>
   );

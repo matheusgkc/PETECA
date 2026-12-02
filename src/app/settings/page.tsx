@@ -15,9 +15,14 @@ import {
   CreditCard,
   Wallet as WalletIcon,
   AlertTriangle,
+  Upload,
+  Download,
+  Repeat,
 } from 'lucide-react';
-import { Category, RecurringTemplate, Wallet, WalletKind } from '@/lib/types';
+import { Category, RecurringTemplate, Transaction, Wallet, WalletKind } from '@/lib/types';
 import { formatCurrency } from '@/lib/utils';
+import { downloadTransactionsCsv } from '@/lib/csv';
+import ImportCsvModal from '@/components/ImportCsvModal';
 import CategoryIcon, {
   CATEGORY_ICON_OPTIONS,
   resolveCategoryIconKey,
@@ -94,6 +99,10 @@ export default function SettingsPage() {
   const [goalInput, setGoalInput] = useState('15000');
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalSavedMsg, setGoalSavedMsg] = useState<string | null>(null);
+
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [dataTransferMsg, setDataTransferMsg] = useState<string | null>(null);
 
   const fetchWallets = useCallback(async () => {
     try {
@@ -452,6 +461,33 @@ export default function SettingsPage() {
     }
   };
 
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
+    setDataTransferMsg(null);
+    try {
+      const res = await fetch('/api/transactions');
+      if (!res.ok) {
+        setDataTransferMsg('Erro ao buscar transações para exportar.');
+        return;
+      }
+      const data = await res.json();
+      const list: Transaction[] = (
+        Array.isArray(data) ? data : data.transactions || []
+      ).filter((t: Transaction) => !t.id.startsWith('projected:'));
+
+      if (list.length === 0) {
+        setDataTransferMsg('Nenhuma transação encontrada para exportar.');
+        return;
+      }
+      downloadTransactionsCsv(list, 'peteca-extrato-completo');
+      setDataTransferMsg(`${list.length} lançamento(s) exportado(s) em CSV.`);
+    } catch {
+      setDataTransferMsg('Erro ao exportar CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const intervalLabels: Record<string, string> = {
     daily: 'Diário',
     weekly: 'Semanal',
@@ -735,11 +771,17 @@ export default function SettingsPage() {
                     )}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-bark truncate">{w.name}</p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-medium text-bark truncate">{w.name}</p>
+                      {!active && (
+                        <span className="px-2 py-0.5 rounded-md bg-sand border border-pebble text-[10px] font-medium text-stone">
+                          Desabilitada
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-stone">
                       {WALLET_KIND_LABELS[w.kind]}
                       {w.kind === 'credit_card' && w.due_day ? ` • Vence dia ${w.due_day}` : ''}
-                      {!active ? ' • Desabilitada' : ''}
                     </p>
                   </div>
                 </div>
@@ -1080,27 +1122,48 @@ export default function SettingsPage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className={`w-3 h-3 rounded-full shrink-0 ${paused ? 'grayscale' : ''}`}
-                        style={{ backgroundColor: tpl.category?.color || '#9C8B7A' }}
-                      />
+                        className={`w-8 h-8 rounded-xl shrink-0 flex items-center justify-center ${
+                          paused
+                            ? 'bg-sand text-stone border border-pebble'
+                            : 'text-white'
+                        }`}
+                        style={
+                          paused
+                            ? undefined
+                            : { backgroundColor: tpl.category?.color || '#5F7A3A' }
+                        }
+                      >
+                        {tpl.category?.icon ? (
+                          <CategoryIcon name={tpl.category.icon} size={15} strokeWidth={1.9} />
+                        ) : (
+                          <Repeat size={15} strokeWidth={1.9} />
+                        )}
+                      </span>
                       <div className="min-w-0">
-                        <p
-                          className={`text-sm font-medium truncate ${
-                            paused ? 'text-stone line-through' : 'text-bark'
-                          }`}
-                        >
-                          {tpl.description}
-                        </p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p
+                            className={`text-sm font-medium truncate ${
+                              paused ? 'text-stone line-through' : 'text-bark'
+                            }`}
+                          >
+                            {tpl.description}
+                          </p>
+                          {paused && (
+                            <span className="px-2 py-0.5 rounded-md bg-sand border border-pebble text-[10px] font-medium text-stone">
+                              Desabilitada
+                            </span>
+                          )}
+                        </div>
                         <p
                           className={`text-[11px] text-stone tabular-nums ${
                             paused ? 'line-through' : ''
                           }`}
                         >
-                          {formatCurrency(tpl.amount, true)} • {intervalLabels[tpl.recurrence_interval]}
+                          {formatCurrency(tpl.amount, true)} ({intervalLabels[tpl.recurrence_interval]})
                         </p>
                         {paused && (
                           <p className="text-[11px] text-stone italic">
-                            Pausado • não entra nas contas
+                            Não entra nas contas enquanto estiver desabilitada
                           </p>
                         )}
                       </div>
@@ -1193,6 +1256,51 @@ export default function SettingsPage() {
           </p>
         )}
       </section>
+
+      {/* Importação e Exportação de Dados (CSV) */}
+      <section className="space-y-3">
+        <h2 className="text-stone text-xs font-medium uppercase tracking-wider px-1">
+          Dados e backup
+        </h2>
+        <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
+          <p className="text-xs text-stone leading-relaxed">
+            Importe extratos em CSV ou baixe uma cópia completa dos seus lançamentos.
+          </p>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setDataTransferMsg(null);
+                setIsImportOpen(true);
+              }}
+              className="flex items-center justify-center gap-2 py-2.5 px-3 bg-sand hover:bg-pebble/50 border border-pebble rounded-xl text-xs font-medium text-bark transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5" strokeWidth={1.9} />
+              <span>Importar CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={exportingCsv}
+              className="flex items-center justify-center gap-2 py-2.5 px-3 bg-bark hover:bg-soil text-cream rounded-xl text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" strokeWidth={1.9} />
+              <span>{exportingCsv ? 'Exportando...' : 'Exportar CSV'}</span>
+            </button>
+          </div>
+          {dataTransferMsg && (
+            <p className="text-xs text-center text-moss font-medium">{dataTransferMsg}</p>
+          )}
+        </div>
+      </section>
+
+      <ImportCsvModal
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        onImported={() => setDataTransferMsg('Transações importadas com sucesso.')}
+        categories={categories}
+        wallets={wallets}
+      />
 
       <div className="h-8" />
     </div>

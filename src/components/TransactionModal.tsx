@@ -26,10 +26,18 @@ interface TransactionModalProps {
   onClose: () => void;
   onSubmit?: (data: TransactionFormData) => void | Promise<void>;
   onSaved?: () => void;
+  onSavedWithData?: (tx: Transaction) => void;
   transaction?: Transaction;
   categories?: Category[];
   wallets?: Wallet[];
   type?: 'income' | 'expense';
+  defaultShared?: boolean;
+  defaultPaidBy?: 'matheus' | 'julia';
+  initialValues?: {
+    description?: string;
+    amount?: number;
+    notes?: string;
+  };
 }
 
 type FrequencyMode = 'single' | 'installment' | 'recurring';
@@ -39,10 +47,14 @@ export default function TransactionModal({
   onClose,
   onSubmit,
   onSaved,
+  onSavedWithData,
   transaction,
   categories: providedCategories,
   wallets: providedWallets,
   type: initialType = 'expense',
+  defaultShared = false,
+  defaultPaidBy,
+  initialValues,
 }: TransactionModalProps) {
   const [fetchedCategories, setFetchedCategories] = useState<Category[]>([]);
   const [fetchedWallets, setFetchedWallets] = useState<Wallet[]>([]);
@@ -67,7 +79,11 @@ export default function TransactionModal({
   const [installmentAmountMode, setInstallmentAmountMode] = useState<
     'per_installment' | 'total'
   >('total');
-  const [isShared, setIsShared] = useState(Boolean(transaction?.is_shared));
+  const [isShared, setIsShared] = useState(Boolean(transaction?.is_shared ?? defaultShared));
+  const [sharedPaidBy, setSharedPaidBy] = useState<'matheus' | 'julia'>(
+    transaction?.shared_paid_by === 'julia' ? 'julia' : defaultPaidBy || 'matheus'
+  );
+  const [loggedUserId, setLoggedUserId] = useState<'matheus' | 'julia'>('matheus');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
   const [statusTouched, setStatusTouched] = useState(false);
   const [notes, setNotes] = useState(transaction?.notes ?? '');
@@ -149,6 +165,18 @@ export default function TransactionModal({
         }
       })
       .catch(() => {});
+    fetch('/api/auth/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const uid = data?.user?.id;
+        if (active && (uid === 'matheus' || uid === 'julia')) {
+          setLoggedUserId(uid);
+          if (!transaction && !defaultPaidBy) {
+            setSharedPaidBy(uid);
+          }
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -176,6 +204,7 @@ export default function TransactionModal({
       setInstallmentsCount(String(transaction.installment_total ?? 2));
       setInstallmentAmountMode('total');
       setIsShared(Boolean(transaction.is_shared));
+      setSharedPaidBy(transaction.shared_paid_by === 'julia' ? 'julia' : 'matheus');
       setPaymentStatus(
         transaction.id?.startsWith('projected:')
           ? 'paid'
@@ -185,8 +214,12 @@ export default function TransactionModal({
       setShowNotes(Boolean(transaction.notes));
     } else {
       setType(initialType);
-      setAmount('');
-      setDescription('');
+      setAmount(
+        initialValues?.amount && initialValues.amount > 0
+          ? String(initialValues.amount)
+          : ''
+      );
+      setDescription(initialValues?.description ?? '');
       setCategoryId('');
       setWalletId('');
       setDate(todayStr);
@@ -196,12 +229,23 @@ export default function TransactionModal({
       setRecurrenceInterval('monthly');
       setInstallmentsCount('2');
       setInstallmentAmountMode('total');
-      setIsShared(false);
+      setIsShared(defaultShared);
+      setSharedPaidBy(defaultPaidBy || loggedUserId);
       setPaymentStatus('paid');
-      setNotes('');
-      setShowNotes(false);
+      setNotes(initialValues?.notes ?? '');
+      setShowNotes(Boolean(initialValues?.notes));
     }
-  }, [transaction, initialType, isOpen]);
+  }, [
+    transaction,
+    initialType,
+    isOpen,
+    defaultShared,
+    defaultPaidBy,
+    loggedUserId,
+    initialValues?.amount,
+    initialValues?.description,
+    initialValues?.notes,
+  ]);
 
   const filteredCategories = categories.filter((c) => c.type === type);
 
@@ -313,6 +357,7 @@ export default function TransactionModal({
       installments: isInst ? parsedInstallments : undefined,
       installment_amount_mode: isInst ? installmentAmountMode : undefined,
       is_shared: type === 'expense' ? isShared : false,
+      shared_paid_by: type === 'expense' && isShared ? sharedPaidBy : null,
       is_paid: paymentStatus === 'paid',
       payment_status: paymentStatus,
       needs_review: false,
@@ -333,6 +378,10 @@ export default function TransactionModal({
         });
         if (!res.ok) {
           throw new Error('Falha ao salvar transação');
+        }
+        const savedTx = await res.json().catch(() => null);
+        if (savedTx) {
+          onSavedWithData?.(savedTx);
         }
       }
       onSaved?.();
@@ -704,28 +753,60 @@ export default function TransactionModal({
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between px-4 py-3">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Users size={14} className="text-stone shrink-0" strokeWidth={1.8} />
-                    <span className="text-xs font-medium text-bark truncate">
-                      Dividir 50/50 (Casal)
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isShared}
-                    onClick={() => setIsShared((prev) => !prev)}
-                    className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                      isShared ? 'bg-moss' : 'bg-pebble'
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-                        isShared ? 'translate-x-5' : 'translate-x-0'
+                <div className="px-4 py-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Users size={14} className="text-stone shrink-0" strokeWidth={1.8} />
+                      <span className="text-xs font-medium text-bark truncate">
+                        Dividir 50/50 (Casal)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isShared}
+                      onClick={() => setIsShared((prev) => !prev)}
+                      className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                        isShared ? 'bg-moss' : 'bg-pebble'
                       }`}
-                    />
-                  </button>
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                          isShared ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {isShared && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-stone">Quem pagou a compra:</span>
+                      <div className="flex bg-cream border border-pebble rounded-lg p-0.5 gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setSharedPaidBy('matheus')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                            sharedPaidBy === 'matheus'
+                              ? 'bg-bark text-cream'
+                              : 'text-stone hover:text-bark'
+                          }`}
+                        >
+                          Matheus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSharedPaidBy('julia')}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                            sharedPaidBy === 'julia'
+                              ? 'bg-bark text-cream'
+                              : 'text-stone hover:text-bark'
+                          }`}
+                        >
+                          Julia
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </>
             )}

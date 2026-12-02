@@ -149,6 +149,29 @@ create table shared_settlements (
   settled_at timestamptz default now()
 );
 
+-- Shared couple wishlist ("Queremos comprar")
+create table couple_wishlist (
+  id uuid default uuid_generate_v4() primary key,
+  title text not null,
+  url text,
+  image_url text,
+  store_name text,
+  initial_price decimal(12,2),
+  current_price decimal(12,2),
+  previous_price decimal(12,2),
+  target_price decimal(12,2),
+  lowest_price decimal(12,2),
+  priority text not null default 'media' check (priority in ('alta', 'media', 'baixa')),
+  notes text,
+  added_by text not null default 'matheus',
+  status text not null default 'wanted' check (status in ('wanted', 'bought')),
+  bought_at timestamptz,
+  shared_group_id uuid,
+  last_checked_at timestamptz,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
 -- Per-user app settings (tree goal + custom password hash)
 create table app_settings (
   user_id text primary key,
@@ -195,6 +218,8 @@ create trigger merchant_categories_updated_at before update on merchant_categori
 create trigger app_settings_updated_at before update on app_settings
   for each row execute function update_updated_at();
 create trigger savings_goals_updated_at before update on savings_goals
+  for each row execute function update_updated_at();
+create trigger couple_wishlist_updated_at before update on couple_wishlist
   for each row execute function update_updated_at();
 
 -- RLS policies

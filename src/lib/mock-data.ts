@@ -7,6 +7,7 @@ import {
   Wallet,
   SavingsGoal,
   SharedSettlement,
+  WishlistItem,
 } from './types';
 import { format, subDays, startOfMonth } from 'date-fns';
 import type { UserId } from './auth';
@@ -87,6 +88,7 @@ type StoresMap = {
   matheus: UserStore;
   julia: UserStore;
   sharedSettlements?: SharedSettlement[];
+  coupleWishlist?: WishlistItem[];
 };
 
 function buildMatheusInitialStore(): UserStore {
