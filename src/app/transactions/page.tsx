@@ -40,7 +40,7 @@ export default function TransactionsPage() {
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus | 'receivable'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState('all');
@@ -57,7 +57,7 @@ export default function TransactionsPage() {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
     const st = sp.get('status');
-    if (st === 'paid' || st === 'overdue' || st === 'upcoming') {
+    if (st === 'paid' || st === 'overdue' || st === 'upcoming' || st === 'receivable') {
       setStatusFilter(st);
     }
   }, []);
@@ -156,26 +156,42 @@ export default function TransactionsPage() {
     searchQuery,
   ]);
 
-  const statusSummary = useMemo(() => {
+  const { statusSummary, receivableTotal } = useMemo(() => {
     const acc = {
-      paid: { count: 0, total: 0 },
-      overdue: { count: 0, total: 0 },
-      upcoming: { count: 0, total: 0 },
+      paid: { total: 0 },
+      overdue: { total: 0 },
+      upcoming: { total: 0 },
     };
+    let receivable = 0;
     for (const t of baseFiltered) {
       if (t.is_disabled_recurring) continue;
       const st = getPaymentStatus(t, todayStr);
-      acc[st].count += 1;
-      acc[st].total += t.amount;
+      if (t.type === 'income') {
+        if (st !== 'paid') {
+          receivable += t.amount;
+        }
+      } else {
+        acc[st].total += t.amount;
+      }
     }
-    return acc;
+    return { statusSummary: acc, receivableTotal: receivable };
   }, [baseFiltered, todayStr]);
 
   const filteredTransactions = useMemo(() => {
     let list = baseFiltered;
-    if (statusFilter !== 'all') {
+    if (statusFilter === 'receivable') {
       list = list.filter(
-        (t) => !t.is_disabled_recurring && getPaymentStatus(t, todayStr) === statusFilter
+        (t) =>
+          !t.is_disabled_recurring &&
+          t.type === 'income' &&
+          getPaymentStatus(t, todayStr) !== 'paid'
+      );
+    } else if (statusFilter !== 'all') {
+      list = list.filter(
+        (t) =>
+          !t.is_disabled_recurring &&
+          t.type === 'expense' &&
+          getPaymentStatus(t, todayStr) === statusFilter
       );
     }
 
@@ -331,22 +347,22 @@ export default function TransactionsPage() {
         </div>
       </div>
 
-      {/* Cohesive Payment Status Strip */}
-      <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
+      {/* Expense Status Pill Bar (Pagos / Vencidos / A vencer) */}
+      <div className="bg-cream border border-pebble rounded-2xl p-1.5 grid grid-cols-3 gap-1">
         <button
           type="button"
           onClick={() => setStatusFilter((s) => (s === 'paid' ? 'all' : 'paid'))}
-          className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
+          className={`rounded-xl px-2.5 py-2 text-center transition-all ${
             statusFilter === 'paid'
-              ? 'bg-sand/70 border-moss'
-              : 'border-transparent hover:bg-sand/30'
+              ? 'bg-moss/15 text-moss'
+              : 'hover:bg-sand/60 text-bark'
           }`}
         >
-          <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+          <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-moss" />
-            <span>Pagos ({statusSummary.paid.count})</span>
+            <span>Pagos</span>
           </p>
-          <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
+          <p className="value text-xs font-semibold tabular-nums truncate mt-0.5">
             {formatCurrency(statusSummary.paid.total, true)}
           </p>
         </button>
@@ -354,19 +370,19 @@ export default function TransactionsPage() {
         <button
           type="button"
           onClick={() => setStatusFilter((s) => (s === 'overdue' ? 'all' : 'overdue'))}
-          className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
+          className={`rounded-xl px-2.5 py-2 text-center transition-all ${
             statusFilter === 'overdue'
-              ? 'bg-sand/70 border-clay'
-              : 'border-transparent hover:bg-sand/30'
+              ? 'bg-clay/15 text-clay'
+              : 'hover:bg-sand/60 text-bark'
           }`}
         >
-          <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+          <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-clay" />
-            <span>Vencidos ({statusSummary.overdue.count})</span>
+            <span>Vencidos</span>
           </p>
           <p
             className={`value text-xs font-semibold tabular-nums truncate mt-0.5 ${
-              statusSummary.overdue.count > 0 ? 'text-clay' : 'text-stone'
+              statusSummary.overdue.total > 0 ? 'text-clay' : 'text-stone'
             }`}
           >
             {formatCurrency(statusSummary.overdue.total, true)}
@@ -376,21 +392,44 @@ export default function TransactionsPage() {
         <button
           type="button"
           onClick={() => setStatusFilter((s) => (s === 'upcoming' ? 'all' : 'upcoming'))}
-          className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
+          className={`rounded-xl px-2.5 py-2 text-center transition-all ${
             statusFilter === 'upcoming'
-              ? 'bg-sand/70 border-[#D4A359]'
-              : 'border-transparent hover:bg-sand/30'
+              ? 'bg-[#D4A359]/20 text-[#8B5E18]'
+              : 'hover:bg-sand/60 text-bark'
           }`}
         >
-          <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+          <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359]" />
-            <span>A vencer ({statusSummary.upcoming.count})</span>
+            <span>A vencer</span>
           </p>
-          <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
+          <p className="value text-xs font-semibold tabular-nums truncate mt-0.5">
             {formatCurrency(statusSummary.upcoming.total, true)}
           </p>
         </button>
       </div>
+
+      {/* Separate Receivable Income Strip */}
+      {receivableTotal > 0 && (
+        <button
+          type="button"
+          onClick={() =>
+            setStatusFilter((s) => (s === 'receivable' ? 'all' : 'receivable'))
+          }
+          className={`w-full rounded-2xl border px-4 py-2.5 flex items-center justify-between text-xs transition-all ${
+            statusFilter === 'receivable'
+              ? 'bg-moss/15 border-moss/40 text-moss'
+              : 'bg-cream border-pebble text-bark hover:bg-sand/40'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <span className="w-1.5 h-1.5 rounded-full bg-moss" />
+            <span>Entradas a receber</span>
+          </span>
+          <span className="value font-semibold text-moss tabular-nums">
+            +{formatCurrency(receivableTotal, true)}
+          </span>
+        </button>
+      )}
 
       {/* Filter Tabs */}
       <div className="bg-sand rounded-xl p-1 flex gap-1">

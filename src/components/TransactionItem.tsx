@@ -228,13 +228,19 @@ export default function TransactionItem({
             {formatCurrency(transaction.amount, true)}
           </p>
           <div className="flex items-center gap-1.5">
-            {!isDisabledRec && status === 'overdue' && (
+            {!isDisabledRec && isIncome && status !== 'paid' && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-moss">
+                <span className="w-1.5 h-1.5 rounded-full bg-moss" />
+                A receber
+              </span>
+            )}
+            {!isDisabledRec && !isIncome && status === 'overdue' && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-clay">
                 <span className="w-1.5 h-1.5 rounded-full bg-clay" />
                 Vencida
               </span>
             )}
-            {!isDisabledRec && status === 'upcoming' && (
+            {!isDisabledRec && !isIncome && status === 'upcoming' && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9A6B20]">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359]" />
                 A vencer
@@ -253,44 +259,73 @@ export default function TransactionItem({
       {menuOpen && onChangeStatus && (
         <div className="px-4 pb-3 pt-1 bg-sand/70 border-t border-pebble/80 flex items-center justify-between gap-2">
           <span className="text-[11px] font-medium text-stone">Status:</span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleSelectStatus('paid')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-                status === 'paid'
-                  ? 'bg-moss text-white'
-                  : 'bg-cream border border-pebble text-bark hover:bg-sand'
-              }`}
-            >
-              <Check size={12} strokeWidth={2.2} />
-              <span>{isIncome ? 'Recebido' : 'Pago'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectStatus('upcoming')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-                status === 'upcoming'
-                  ? 'bg-[#D4A359] text-white'
-                  : 'bg-cream border border-pebble text-bark hover:bg-sand'
-              }`}
-            >
-              <Clock size={12} strokeWidth={2} />
-              <span>A vencer</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectStatus('overdue')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-                status === 'overdue'
-                  ? 'bg-clay text-white'
-                  : 'bg-cream border border-pebble text-bark hover:bg-sand'
-              }`}
-            >
-              <AlertCircle size={12} strokeWidth={2} />
-              <span>Vencida</span>
-            </button>
-          </div>
+          {isIncome ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSelectStatus('paid')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                  status === 'paid'
+                    ? 'bg-moss text-white'
+                    : 'bg-cream border border-pebble text-bark hover:bg-sand'
+                }`}
+              >
+                <Check size={12} strokeWidth={2.2} />
+                <span>Recebido</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectStatus('upcoming')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                  status !== 'paid'
+                    ? 'bg-bark text-cream'
+                    : 'bg-cream border border-pebble text-bark hover:bg-sand'
+                }`}
+              >
+                <Clock size={12} strokeWidth={2} />
+                <span>A receber</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSelectStatus('paid')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                  status === 'paid'
+                    ? 'bg-moss text-white'
+                    : 'bg-cream border border-pebble text-bark hover:bg-sand'
+                }`}
+              >
+                <Check size={12} strokeWidth={2.2} />
+                <span>Pago</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectStatus('upcoming')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                  status === 'upcoming'
+                    ? 'bg-[#D4A359] text-white'
+                    : 'bg-cream border border-pebble text-bark hover:bg-sand'
+                }`}
+              >
+                <Clock size={12} strokeWidth={2} />
+                <span>A vencer</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectStatus('overdue')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                  status === 'overdue'
+                    ? 'bg-clay text-white'
+                    : 'bg-cream border border-pebble text-bark hover:bg-sand'
+                }`}
+              >
+                <AlertCircle size={12} strokeWidth={2} />
+                <span>Vencida</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -364,13 +364,18 @@ export default function Dashboard() {
   const dueSummary = useMemo(() => {
     let overdueCount = 0;
     let upcomingCount = 0;
+    let receivableTotal = 0;
     for (const t of transactions) {
       if (t.is_disabled_recurring) continue;
       const st = getPaymentStatus(t, todayStr);
-      if (st === 'overdue') overdueCount++;
-      else if (st === 'upcoming') upcomingCount++;
+      if (t.type === 'income') {
+        if (st !== 'paid') receivableTotal += Number(t.amount);
+      } else {
+        if (st === 'overdue') overdueCount++;
+        else if (st === 'upcoming') upcomingCount++;
+      }
     }
-    return { overdueCount, upcomingCount };
+    return { overdueCount, upcomingCount, receivableTotal };
   }, [transactions, todayStr]);
 
   const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
@@ -496,13 +501,15 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <QuickActions onNewTransaction={handleNewTransaction} />
 
-      {/* Due / Overdue Quick Strip */}
-      {(dueSummary.overdueCount > 0 || dueSummary.upcomingCount > 0) && (
-        <div className="flex gap-2">
+      {/* Due / Overdue / Receivable Quick Strip */}
+      {(dueSummary.overdueCount > 0 ||
+        dueSummary.upcomingCount > 0 ||
+        dueSummary.receivableTotal > 0) && (
+        <div className="flex flex-wrap gap-2">
           {dueSummary.overdueCount > 0 && (
             <Link
               href="/transactions?status=overdue"
-              className="flex-1 bg-clay/10 border border-clay/35 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-clay"
+              className="flex-1 min-w-[110px] bg-clay/10 border border-clay/35 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-clay"
             >
               <span>Vencidos</span>
               <span className="font-semibold tabular-nums">{dueSummary.overdueCount}</span>
@@ -511,11 +518,22 @@ export default function Dashboard() {
           {dueSummary.upcomingCount > 0 && (
             <Link
               href="/transactions?status=upcoming"
-              className="flex-1 bg-cream border border-pebble rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-bark"
+              className="flex-1 min-w-[110px] bg-cream border border-pebble rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-bark"
             >
               <span>A vencer</span>
               <span className="font-semibold tabular-nums text-[#9A6B20]">
                 {dueSummary.upcomingCount}
+              </span>
+            </Link>
+          )}
+          {dueSummary.receivableTotal > 0 && (
+            <Link
+              href="/transactions?status=receivable"
+              className="flex-1 min-w-[130px] bg-moss/10 border border-moss/30 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-moss"
+            >
+              <span>A receber</span>
+              <span className="font-semibold tabular-nums">
+                {valuesHidden ? '••••' : formatCurrency(dueSummary.receivableTotal, true)}
               </span>
             </Link>
           )}

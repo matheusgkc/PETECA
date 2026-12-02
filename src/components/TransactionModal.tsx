@@ -232,6 +232,9 @@ export default function TransactionModal({
     if (nextType === 'income') {
       setIsFixed(false);
       setIsShared(false);
+      if (paymentStatus === 'overdue') {
+        setPaymentStatus('upcoming');
+      }
     }
     const matchingCategories = categories.filter((c) => c.type === nextType);
     const matchesCurrent = matchingCategories.some((c) => c.id === categoryId);
@@ -539,50 +542,83 @@ export default function TransactionModal({
           <div className="bg-sand border border-pebble rounded-xl divide-y divide-pebble">
             <div className="px-4 py-3 space-y-2">
               <span className="text-xs font-medium text-bark block">Status</span>
-              <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatusTouched(true);
-                    setPaymentStatus('paid');
-                  }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                    paymentStatus === 'paid'
-                      ? 'bg-moss text-white'
-                      : 'text-stone hover:text-bark'
-                  }`}
-                >
-                  {type === 'income' ? 'Recebido' : 'Pago'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatusTouched(true);
-                    setPaymentStatus('upcoming');
-                  }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                    paymentStatus === 'upcoming'
-                      ? 'bg-[#D4A359] text-white'
-                      : 'text-stone hover:text-bark'
-                  }`}
-                >
-                  A vencer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatusTouched(true);
-                    setPaymentStatus('overdue');
-                  }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                    paymentStatus === 'overdue'
-                      ? 'bg-clay text-white'
-                      : 'text-stone hover:text-bark'
-                  }`}
-                >
-                  Vencida
-                </button>
-              </div>
+              {type === 'income' ? (
+                <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusTouched(true);
+                      setPaymentStatus('paid');
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      paymentStatus === 'paid'
+                        ? 'bg-moss text-white'
+                        : 'text-stone hover:text-bark'
+                    }`}
+                  >
+                    Recebido
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusTouched(true);
+                      setPaymentStatus('upcoming');
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      paymentStatus !== 'paid'
+                        ? 'bg-bark text-cream'
+                        : 'text-stone hover:text-bark'
+                    }`}
+                  >
+                    A receber
+                  </button>
+                </div>
+              ) : (
+                <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusTouched(true);
+                      setPaymentStatus('paid');
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      paymentStatus === 'paid'
+                        ? 'bg-moss text-white'
+                        : 'text-stone hover:text-bark'
+                    }`}
+                  >
+                    Pago
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusTouched(true);
+                      setPaymentStatus('upcoming');
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      paymentStatus === 'upcoming'
+                        ? 'bg-[#D4A359] text-white'
+                        : 'text-stone hover:text-bark'
+                    }`}
+                  >
+                    A vencer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusTouched(true);
+                      setPaymentStatus('overdue');
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      paymentStatus === 'overdue'
+                        ? 'bg-clay text-white'
+                        : 'text-stone hover:text-bark'
+                    }`}
+                  >
+                    Vencida
+                  </button>
+                </div>
+              )}
             </div>
 
             {type === 'expense' && (

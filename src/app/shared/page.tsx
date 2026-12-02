@@ -264,22 +264,22 @@ export default function SharedPage() {
             </div>
           </div>
 
-          {/* Cohesive Payment Status Strip */}
-          <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
+          {/* Cohesive Payment Status Pill Bar */}
+          <div className="bg-cream border border-pebble rounded-2xl p-1.5 grid grid-cols-3 gap-1">
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'paid' ? 'all' : 'paid'))}
-              className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
+              className={`rounded-xl px-2.5 py-2 text-center transition-all ${
                 statusFilter === 'paid'
-                  ? 'bg-sand/70 border-moss'
-                  : 'border-transparent hover:bg-sand/30'
+                  ? 'bg-moss/15 text-moss'
+                  : 'hover:bg-sand/60 text-bark'
               }`}
             >
-              <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+              <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-moss" />
-                <span>Pagos ({statusSummary.paid.count})</span>
+                <span>Pagos</span>
               </p>
-              <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
+              <p className="value text-xs font-semibold tabular-nums truncate mt-0.5">
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.paid.total, true)}
               </p>
             </button>
@@ -287,19 +287,19 @@ export default function SharedPage() {
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'overdue' ? 'all' : 'overdue'))}
-              className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
+              className={`rounded-xl px-2.5 py-2 text-center transition-all ${
                 statusFilter === 'overdue'
-                  ? 'bg-sand/70 border-clay'
-                  : 'border-transparent hover:bg-sand/30'
+                  ? 'bg-clay/15 text-clay'
+                  : 'hover:bg-sand/60 text-bark'
               }`}
             >
-              <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+              <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-clay" />
-                <span>Vencidos ({statusSummary.overdue.count})</span>
+                <span>Vencidos</span>
               </p>
               <p
                 className={`value text-xs font-semibold tabular-nums truncate mt-0.5 ${
-                  statusSummary.overdue.count > 0 ? 'text-clay' : 'text-stone'
+                  statusSummary.overdue.total > 0 ? 'text-clay' : 'text-stone'
                 }`}
               >
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.overdue.total, true)}
@@ -309,17 +309,17 @@ export default function SharedPage() {
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'upcoming' ? 'all' : 'upcoming'))}
-              className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
+              className={`rounded-xl px-2.5 py-2 text-center transition-all ${
                 statusFilter === 'upcoming'
-                  ? 'bg-sand/70 border-[#D4A359]'
-                  : 'border-transparent hover:bg-sand/30'
+                  ? 'bg-[#D4A359]/20 text-[#8B5E18]'
+                  : 'hover:bg-sand/60 text-bark'
               }`}
             >
-              <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+              <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359]" />
-                <span>A vencer ({statusSummary.upcoming.count})</span>
+                <span>A vencer</span>
               </p>
-              <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
+              <p className="value text-xs font-semibold tabular-nums truncate mt-0.5">
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.upcoming.total, true)}
               </p>
             </button>

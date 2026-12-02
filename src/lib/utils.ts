@@ -45,9 +45,20 @@ export function getTodayLocalDate(): string {
 }
 
 export function getPaymentStatus(
-  tx: Pick<Transaction, 'id' | 'date' | 'is_paid' | 'payment_status'>,
+  tx: Pick<Transaction, 'id' | 'date' | 'is_paid' | 'payment_status' | 'type'>,
   todayStr: string = getTodayLocalDate()
 ): PaymentStatus {
+  if (tx.type === 'income') {
+    if (
+      tx.id?.startsWith('projected:') ||
+      tx.is_paid === false ||
+      tx.payment_status === 'upcoming' ||
+      tx.payment_status === 'overdue'
+    ) {
+      return 'upcoming';
+    }
+    return 'paid';
+  }
   if (
     tx.payment_status === 'paid' ||
     tx.payment_status === 'overdue' ||

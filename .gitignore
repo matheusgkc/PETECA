@@ -18,3 +18,4 @@ public/workbox-*.js
 .peteca-db.json
 
 .vercel
+.env*
