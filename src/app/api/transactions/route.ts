@@ -278,6 +278,7 @@ export async function POST(request: NextRequest) {
       is_paid,
       payment_status,
       needs_review,
+      skip_template_sync,
       ...transactionData
     } = body;
 
@@ -458,7 +459,7 @@ export async function POST(request: NextRequest) {
 
       saveUserStores();
 
-      if (isRecurring) {
+      if (isRecurring && !skip_template_sync) {
         await registerRecurringTemplateForTransaction(user.id, {
           type: createdList[0].type,
           amount: createdList[0].amount,
@@ -624,7 +625,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (isRecurring) {
+    if (isRecurring && !skip_template_sync) {
       await registerRecurringTemplateForTransaction(user.id, {
         type: firstTx.type,
         amount: Number(firstTx.amount),
@@ -818,6 +819,15 @@ export async function PUT(request: NextRequest) {
       }
 
       saveUserStores();
+
+      if (prevTx.installment_group_id && 'is_fixed' in updates && nextType === 'expense') {
+        store.transactions.forEach((t) => {
+          if (t.installment_group_id === prevTx.installment_group_id) {
+            t.is_fixed = Boolean(updates.is_fixed);
+          }
+        });
+        saveUserStores();
+      }
 
       if (updated.is_recurring && updated.recurrence_interval) {
         if (updated.type === 'expense' && 'is_fixed' in updates) {
@@ -1021,6 +1031,14 @@ export async function PUT(request: NextRequest) {
           usage_count: 1,
         });
       }
+    }
+
+    if (prevTx?.installment_group_id && 'is_fixed' in updates && nextType === 'expense') {
+      await supabase
+        .from('transactions')
+        .update({ is_fixed: Boolean(transaction.is_fixed) })
+        .eq('user_id', user.id)
+        .eq('installment_group_id', prevTx.installment_group_id);
     }
 
     if (transaction.is_recurring && transaction.recurrence_interval) {

@@ -205,11 +205,7 @@ export default function TransactionModal({
       setInstallmentAmountMode('total');
       setIsShared(Boolean(transaction.is_shared));
       setSharedPaidBy(transaction.shared_paid_by === 'julia' ? 'julia' : 'matheus');
-      setPaymentStatus(
-        transaction.id?.startsWith('projected:')
-          ? 'paid'
-          : getPaymentStatus(transaction, todayStr)
-      );
+      setPaymentStatus(getPaymentStatus(transaction, todayStr));
       setNotes(transaction.notes ?? '');
       setShowNotes(Boolean(transaction.notes));
     } else {
@@ -339,10 +335,10 @@ export default function TransactionModal({
     e.preventDefault();
     if (Number.isNaN(parsedAmount) || parsedAmount <= 0) return;
 
-    const isRec = !isProjected && frequency === 'recurring';
+    const isRec = isProjected || frequency === 'recurring';
     const isInst = !isEditing && !isProjected && frequency === 'installment';
 
-    const payload: TransactionFormData = {
+    const payload: TransactionFormData & { skip_template_sync?: boolean } = {
       type,
       amount: parsedAmount,
       description,
@@ -353,7 +349,11 @@ export default function TransactionModal({
       due_date: dueDate || null,
       is_fixed: type === 'expense' ? isFixed : false,
       is_recurring: isRec,
-      recurrence_interval: isRec ? recurrenceInterval : undefined,
+      recurrence_interval: isRec
+        ? isProjected
+          ? transaction?.recurrence_interval || 'monthly'
+          : recurrenceInterval
+        : undefined,
       installments: isInst ? parsedInstallments : undefined,
       installment_amount_mode: isInst ? installmentAmountMode : undefined,
       is_shared: type === 'expense' ? isShared : false,
@@ -362,6 +362,7 @@ export default function TransactionModal({
       payment_status: paymentStatus,
       needs_review: false,
       notes: notes.trim() ? notes.trim() : undefined,
+      skip_template_sync: isProjected ? true : undefined,
     };
 
     setSubmitting(true);

@@ -295,7 +295,13 @@ export async function scrapeProductFromUrl(rawUrl: string): Promise<ScrapedProdu
 
     const html = await res.text();
     const lower = html.toLowerCase();
+    const finalUrl = res.url ? new URL(res.url) : url;
+    const finalHost = finalUrl.hostname.toLowerCase();
+    const resolvedStoreName = detectStoreName(finalHost);
+
     if (
+      finalUrl.pathname.includes('account-verification') ||
+      lower.includes('suspicious-traffic-frontend') ||
       lower.includes('cf-chl-bypass') ||
       lower.includes('g-recaptcha') ||
       lower.includes('hcaptcha') ||
@@ -305,9 +311,22 @@ export async function scrapeProductFromUrl(rawUrl: string): Promise<ScrapedProdu
         title: null,
         price: null,
         image_url: null,
-        store_name: storeName,
+        store_name: resolvedStoreName,
         blocked: true,
       };
+    }
+
+    if (finalHost.includes('mercadolivre') || finalHost.includes('mercadolibre')) {
+      const fromFinalMlApi = await tryMercadoLivreApi(finalUrl);
+      if (fromFinalMlApi && (fromFinalMlApi.title || fromFinalMlApi.price !== null)) {
+        return {
+          title: fromFinalMlApi.title ?? null,
+          price: fromFinalMlApi.price ?? null,
+          image_url: fromFinalMlApi.image_url ?? null,
+          store_name: 'Mercado Livre',
+          blocked: false,
+        };
+      }
     }
 
     const jsonLd = extractFromJsonLd(html);
@@ -315,14 +334,29 @@ export async function scrapeProductFromUrl(rawUrl: string): Promise<ScrapedProdu
     const titleTagMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const pageTitle = titleTagMatch ? decodeHtmlEntities(titleTagMatch[1]) : null;
     const ogTitle = extractMeta(html, ['og:title', 'twitter:title']);
-    const title = jsonLd?.name || ogTitle || pageTitle || null;
+    const rawTitle = jsonLd?.name || ogTitle || pageTitle || null;
+    const title =
+      rawTitle && rawTitle.trim().toLowerCase() === resolvedStoreName.toLowerCase()
+        ? null
+        : rawTitle;
 
     const ogImage = extractMeta(html, ['og:image', 'og:image:secure_url', 'twitter:image', 'image']);
     let imageUrl = jsonLd?.image || ogImage || null;
-    if (imageUrl && imageUrl.startsWith('//')) {
-      imageUrl = `https:${imageUrl}`;
-    } else if (imageUrl && imageUrl.startsWith('/')) {
-      imageUrl = `${url.origin}${imageUrl}`;
+    if (!imageUrl) {
+      const pdpImg = html.match(
+        /<img[^>]+(?:ui-pdp-image|landingImage|a-dynamic-image)[^>]+(?:data-old-hires|src)=["']([^"']+)["']/i
+      );
+      if (pdpImg?.[1]) imageUrl = pdpImg[1];
+    }
+    if (imageUrl) {
+      imageUrl = decodeHtmlEntities(imageUrl);
+      if (imageUrl.startsWith('//')) {
+        imageUrl = `https:${imageUrl}`;
+      } else if (imageUrl.startsWith('/')) {
+        imageUrl = `${finalUrl.origin}${imageUrl}`;
+      } else if (imageUrl.startsWith('http://')) {
+        imageUrl = imageUrl.replace(/^http:\/\//i, 'https://');
+      }
     }
 
     let price: number | null = jsonLd?.price ?? null;
@@ -358,7 +392,7 @@ export async function scrapeProductFromUrl(rawUrl: string): Promise<ScrapedProdu
       title,
       price,
       image_url: imageUrl,
-      store_name: storeName,
+      store_name: resolvedStoreName,
       blocked: false,
     };
   } catch {

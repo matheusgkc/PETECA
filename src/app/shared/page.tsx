@@ -24,6 +24,7 @@ import {
   Check,
   Search,
   X,
+  ImagePlus,
 } from 'lucide-react';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
@@ -72,6 +73,35 @@ const PRIORITY_LABELS: Record<WishlistPriority, { label: string; cls: string }> 
   baixa: { label: 'Baixa', cls: 'bg-sand text-stone border-pebble' },
 };
 
+function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Falha ao ler imagem'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Imagem inválida'));
+      img.onload = () => {
+        const maxSide = 360;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas indisponível'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function SharedPage() {
   const [activeTab, setActiveTab] = useState<CasalTab>('bought');
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -108,6 +138,7 @@ export default function SharedPage() {
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [confirmDeleteWishId, setConfirmDeleteWishId] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const { valuesHidden } = usePrivacy();
 
@@ -493,41 +524,26 @@ export default function SharedPage() {
 
       {activeTab === 'bought' ? (
         <>
-          {/* Month Selector + Quick Launch in Casal */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCurrentMonth((prev) => subMonths(prev, 1))}
-                className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
-                aria-label="Mês anterior"
-              >
-                <ChevronLeft className="w-4 h-4" strokeWidth={2} />
-              </button>
-              <h2 className="text-bark font-semibold capitalize text-sm sm:text-base">
-                {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCurrentMonth((prev) => addMonths(prev, 1))}
-                className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
-                aria-label="Próximo mês"
-              >
-                <ChevronRight className="w-4 h-4" strokeWidth={2} />
-              </button>
-            </div>
-
+          {/* Month Selector (mesmo padrão da Tela Inicial e Calendário) */}
+          <div className="flex justify-between items-center">
             <button
               type="button"
-              onClick={() => {
-                setEditingTx(undefined);
-                setBuyingWishItem(null);
-                setIsTxModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-moss hover:bg-bark text-white text-xs font-medium transition-colors shrink-0"
+              onClick={() => setCurrentMonth((prev) => subMonths(prev, 1))}
+              className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
+              aria-label="Mês anterior"
             >
-              <Plus size={14} strokeWidth={2.2} />
-              <span>Lançar</span>
+              <ChevronLeft className="w-4 h-4" strokeWidth={2} />
+            </button>
+            <h2 className="text-bark font-semibold capitalize">
+              {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setCurrentMonth((prev) => addMonths(prev, 1))}
+              className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
+              aria-label="Próximo mês"
+            >
+              <ChevronRight className="w-4 h-4" strokeWidth={2} />
             </button>
           </div>
 
@@ -716,7 +732,7 @@ export default function SharedPage() {
                     description={
                       statusFilter !== 'all'
                         ? 'Nenhuma despesa compartilhada neste status.'
-                        : 'Toque em Lançar acima para registrar uma compra dividida 50/50.'
+                        : 'Toque no botão + para lançar uma compra dividida 50/50.'
                     }
                   />
                 ) : (
@@ -765,30 +781,17 @@ export default function SharedPage() {
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-              {wantedItems.some((w) => Boolean(w.url)) && (
-                <button
-                  type="button"
-                  onClick={handleRefreshAll}
-                  disabled={refreshingAll}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sand hover:bg-pebble/50 border border-pebble text-bark text-xs font-medium transition-colors disabled:opacity-50"
-                >
-                  <RefreshCw size={13} className={refreshingAll ? 'animate-spin' : ''} />
-                  <span>{refreshingAll ? 'Buscando...' : 'Atualizar preços'}</span>
-                </button>
-              )}
+            {wantedItems.some((w) => Boolean(w.url)) && (
               <button
                 type="button"
-                onClick={() => {
-                  resetWishForm();
-                  setShowWishForm(true);
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-moss hover:bg-bark text-white text-xs font-medium transition-colors"
+                onClick={handleRefreshAll}
+                disabled={refreshingAll}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sand hover:bg-pebble/50 border border-pebble text-bark text-xs font-medium transition-colors disabled:opacity-50 shrink-0"
               >
-                <Plus size={14} strokeWidth={2.2} />
-                <span>Nova ideia</span>
+                <RefreshCw size={13} className={refreshingAll ? 'animate-spin' : ''} />
+                <span>{refreshingAll ? 'Buscando...' : 'Atualizar preços'}</span>
               </button>
-            </div>
+            )}
           </div>
 
           {/* Add / Edit Wishlist Form */}
@@ -848,30 +851,73 @@ export default function SharedPage() {
                 )}
               </div>
 
-              {/* Thumbnail preview if resolved */}
-              {(wishImageUrl || wishStoreName) && (
-                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-sand border border-pebble">
-                  {wishImageUrl ? (
+              {/* Product Image URL or Upload */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-medium text-stone block">
+                  Foto do produto (opcional: link da imagem ou enviar foto)
+                </label>
+                <div className="flex items-center gap-2">
+                  {wishImageUrl && !brokenImages['__preview__'] ? (
                     <img
                       src={wishImageUrl}
-                      alt={wishTitle || 'Produto'}
-                      className="w-12 h-12 rounded-lg object-cover bg-cream shrink-0"
+                      alt={wishTitle || 'Prévia'}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, __preview__: true }))
+                      }
+                      className="w-11 h-11 rounded-xl object-cover bg-sand border border-pebble shrink-0"
                     />
                   ) : (
-                    <div className="w-12 h-12 rounded-lg bg-cream flex items-center justify-center text-stone shrink-0">
-                      <Package size={18} />
+                    <div className="w-11 h-11 rounded-xl bg-sand border border-pebble flex items-center justify-center text-stone shrink-0">
+                      <Package size={16} />
                     </div>
                   )}
-                  <div className="min-w-0 flex-1">
-                    {wishStoreName && (
-                      <p className="text-[11px] font-medium text-moss">{wishStoreName}</p>
-                    )}
-                    <p className="text-xs text-bark truncate">
-                      {wishTitle || 'Prévia encontrada do link'}
-                    </p>
-                  </div>
+                  <input
+                    type="url"
+                    value={wishImageUrl.startsWith('data:') ? '' : wishImageUrl}
+                    onChange={(e) => {
+                      setBrokenImages((prev) => ({ ...prev, __preview__: false }));
+                      setWishImageUrl(e.target.value);
+                    }}
+                    placeholder={
+                      wishImageUrl.startsWith('data:')
+                        ? 'Foto enviada do aparelho'
+                        : 'https://... (copiar endereço da imagem)'
+                    }
+                    className="flex-1 min-w-0 px-3 py-2 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+                  />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sand hover:bg-pebble/50 border border-pebble text-bark text-xs font-medium cursor-pointer shrink-0">
+                    <ImagePlus size={14} />
+                    <span>Foto</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const dataUrl = await compressImageToDataUrl(file);
+                          setBrokenImages((prev) => ({ ...prev, __preview__: false }));
+                          setWishImageUrl(dataUrl);
+                        } catch {
+                          setPreviewNotice('Não foi possível carregar essa foto.');
+                        }
+                      }}
+                    />
+                  </label>
+                  {wishImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setWishImageUrl('')}
+                      className="w-8 h-8 rounded-lg bg-sand text-stone hover:text-clay flex items-center justify-center shrink-0"
+                      title="Remover foto"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
                 </div>
-              )}
+              </div>
 
               <div>
                 <label className="text-[11px] font-medium text-stone mb-1 block">
@@ -1019,10 +1065,14 @@ export default function SharedPage() {
                     className="bg-cream border border-pebble rounded-2xl p-4 space-y-3"
                   >
                     <div className="flex items-start gap-3">
-                      {item.image_url ? (
+                      {item.image_url && !brokenImages[item.id] ? (
                         <img
                           src={item.image_url}
                           alt={item.title}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
+                          }
                           className="w-20 h-20 rounded-xl object-cover bg-sand border border-pebble shrink-0"
                         />
                       ) : (
@@ -1033,11 +1083,6 @@ export default function SharedPage() {
 
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {item.store_name && (
-                            <span className="px-2 py-0.5 rounded-md bg-sand border border-pebble text-[10px] font-medium text-soil">
-                              {item.store_name}
-                            </span>
-                          )}
                           <span
                             className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${priorityMeta.cls}`}
                           >
@@ -1187,10 +1232,17 @@ export default function SharedPage() {
                     className="px-4 py-3 flex items-center justify-between gap-3 opacity-75"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      {item.image_url ? (
+                      {item.image_url && !brokenImages[`bought-${item.id}`] ? (
                         <img
                           src={item.image_url}
                           alt={item.title}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenImages((prev) => ({
+                              ...prev,
+                              [`bought-${item.id}`]: true,
+                            }))
+                          }
                           className="w-10 h-10 rounded-lg object-cover grayscale shrink-0"
                         />
                       ) : (
@@ -1234,6 +1286,28 @@ export default function SharedPage() {
         </div>
       )}
 
+      {/* Floating Action Button (+) */}
+      <button
+        type="button"
+        onClick={() => {
+          if (activeTab === 'bought') {
+            setEditingTx(undefined);
+            setBuyingWishItem(null);
+            setIsTxModalOpen(true);
+          } else {
+            resetWishForm();
+            setShowWishForm(true);
+            if (typeof window !== 'undefined') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+          }
+        }}
+        className="fixed bottom-24 right-4 w-14 h-14 bg-bark text-cream rounded-2xl shadow-md flex items-center justify-center hover:bg-soil transition-colors z-20"
+        aria-label={activeTab === 'bought' ? 'Lançar compra no Casal' : 'Nova ideia'}
+      >
+        <Plus size={24} strokeWidth={2} />
+      </button>
+
       {/* Transaction Modal for direct couple launch or converting a wishlist item */}
       <TransactionModal
         isOpen={isTxModalOpen}
@@ -1245,6 +1319,7 @@ export default function SharedPage() {
         transaction={editingTx}
         type="expense"
         defaultShared={true}
+        defaultPaidBy={currentUserId}
         initialValues={
           buyingWishItem
             ? {

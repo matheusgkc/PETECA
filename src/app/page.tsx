@@ -16,6 +16,7 @@ import {
   CalendarClock,
   ArrowDownLeft,
   ChevronRight,
+  Layers,
 } from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import BalanceCard from '@/components/BalanceCard';
@@ -23,6 +24,7 @@ import QuickActions from '@/components/QuickActions';
 import TransactionList from '@/components/TransactionList';
 import TrendLineChart from '@/components/TrendLineChart';
 import TransactionModal from '@/components/TransactionModal';
+import BalanceCheckModal from '@/components/BalanceCheckModal';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import GrowingTreeBanner from '@/components/GrowingTreeBanner';
@@ -46,6 +48,7 @@ export default function Dashboard() {
   const [treeLoading, setTreeLoading] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBalanceCheckOpen, setIsBalanceCheckOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
 
@@ -392,8 +395,11 @@ export default function Dashboard() {
           category_id: tx.category_id,
           wallet_id: tx.wallet_id || null,
           date: tx.date,
+          due_date: tx.due_date || null,
           is_fixed: tx.is_fixed,
-          is_recurring: false,
+          is_recurring: true,
+          recurrence_interval: tx.recurrence_interval || 'monthly',
+          skip_template_sync: true,
           is_paid: nextStatus === 'paid',
           payment_status: nextStatus,
           source: 'recurring',
@@ -502,10 +508,8 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <QuickActions onNewTransaction={handleNewTransaction} />
 
-      {/* Due / Overdue / Receivable Summary Card */}
-      {(dueSummary.overdueCount > 0 ||
-        dueSummary.upcomingCount > 0 ||
-        dueSummary.receivableTotal > 0) && (
+      {/* Due / Overdue / Receivable Summary + Balanço de contas */}
+      {!loading && transactions.some((t) => !t.is_disabled_recurring) && (
         <div className="space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <p className="text-stone text-xs font-medium uppercase tracking-wider">
@@ -520,6 +524,35 @@ export default function Dashboard() {
           </div>
 
           <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden shadow-sm">
+            {/* Swipe Deck Launcher */}
+            <button
+              type="button"
+              onClick={() => setIsBalanceCheckOpen(true)}
+              className="w-full flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-sand/50 transition-colors text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-bark text-cream flex items-center justify-center shrink-0">
+                  <Layers size={17} strokeWidth={1.9} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-bark">
+                    Fazer balanço de contas
+                  </p>
+                  <p className="text-[11px] text-stone truncate">
+                    Arraste os cards para marcar pago ou pendente
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {dueSummary.overdueCount + dueSummary.upcomingCount + dueSummary.receivableCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-sand border border-pebble text-[11px] font-semibold text-bark tabular-nums">
+                    {dueSummary.overdueCount + dueSummary.upcomingCount + dueSummary.receivableCount}
+                  </span>
+                )}
+                <ChevronRight size={15} className="text-stone" />
+              </div>
+            </button>
+
             {dueSummary.overdueCount > 0 && (
               <Link
                 href="/transactions?status=overdue"
@@ -861,6 +894,14 @@ export default function Dashboard() {
         wallets={wallets}
         type={transactionType}
         onSaved={handleTransactionSaved}
+      />
+
+      {/* Balance Check Swipe Modal */}
+      <BalanceCheckModal
+        isOpen={isBalanceCheckOpen}
+        onClose={() => setIsBalanceCheckOpen(false)}
+        transactions={transactions}
+        onChangeStatus={handleChangeStatus}
       />
     </div>
   );
