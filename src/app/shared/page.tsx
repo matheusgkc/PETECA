@@ -24,6 +24,17 @@ import {
   Search,
   X,
   ImagePlus,
+  Sofa,
+  Tv,
+  Utensils,
+  Wind,
+  BedDouble,
+  Shirt,
+  Smartphone,
+  Wrench,
+  Luggage,
+  Gift,
+  Bike,
 } from 'lucide-react';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
@@ -71,6 +82,29 @@ const PRIORITY_LABELS: Record<WishlistPriority, { label: string; cls: string }> 
   media: { label: 'Média', cls: 'bg-[#D4A359]/15 text-[#8B5E18] border-[#D4A359]/30' },
   baixa: { label: 'Baixa', cls: 'bg-sand text-stone border-pebble' },
 };
+
+const PRODUCT_ICON_OPTIONS = [
+  { key: 'sofa', label: 'Casa', color: '#7B4A2D', Icon: Sofa },
+  { key: 'tv', label: 'TV', color: '#4F6D7A', Icon: Tv },
+  { key: 'utensils', label: 'Cozinha', color: '#C47A35', Icon: Utensils },
+  { key: 'wind', label: 'Limpeza', color: '#5F7A3A', Icon: Wind },
+  { key: 'bed', label: 'Quarto', color: '#8C6D46', Icon: BedDouble },
+  { key: 'shirt', label: 'Roupas', color: '#B85D43', Icon: Shirt },
+  { key: 'smartphone', label: 'Tech', color: '#6B705C', Icon: Smartphone },
+  { key: 'wrench', label: 'Obra', color: '#A06030', Icon: Wrench },
+  { key: 'luggage', label: 'Viagem', color: '#3A5A40', Icon: Luggage },
+  { key: 'gift', label: 'Presente', color: '#D4A359', Icon: Gift },
+  { key: 'bike', label: 'Esporte', color: '#5F7A3A', Icon: Bike },
+  { key: 'package', label: 'Produto', color: '#9C8B7A', Icon: Package },
+] as const;
+
+function parsePresetProductIcon(value?: string | null) {
+  if (!value || !value.startsWith('icon:')) return null;
+  const [, key, customColor] = value.split(':');
+  const found = PRODUCT_ICON_OPTIONS.find((o) => o.key === key);
+  if (!found) return null;
+  return { ...found, color: customColor || found.color };
+}
 
 function compressImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -812,30 +846,51 @@ export default function SharedPage() {
                 )}
               </div>
 
-              {/* Product Image URL or Upload */}
-              <div className="space-y-1.5">
+              {/* Product Image URL, Upload, or Preset Icon */}
+              <div className="space-y-2.5">
                 <label className="text-[11px] font-medium text-stone block">
-                  Foto do produto (opcional: link da imagem ou enviar foto)
+                  Foto ou ícone do produto
                 </label>
                 <div className="flex items-center gap-2">
-                  {wishImageUrl && !brokenImages['__preview__'] ? (
-                    <img
-                      src={wishImageUrl}
-                      alt={wishTitle || 'Prévia'}
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setBrokenImages((prev) => ({ ...prev, __preview__: true }))
-                      }
-                      className="w-11 h-11 rounded-xl object-contain p-0.5 bg-cream border border-pebble shrink-0"
-                    />
-                  ) : (
-                    <div className="w-11 h-11 rounded-xl bg-sand border border-pebble flex items-center justify-center text-stone shrink-0">
-                      <Package size={16} />
-                    </div>
-                  )}
+                  {(() => {
+                    const preset = parsePresetProductIcon(wishImageUrl);
+                    if (preset) {
+                      const PresetIcon = preset.Icon;
+                      return (
+                        <div
+                          className="w-11 h-11 rounded-xl flex items-center justify-center text-white shrink-0"
+                          style={{ backgroundColor: preset.color }}
+                        >
+                          <PresetIcon size={20} strokeWidth={1.9} />
+                        </div>
+                      );
+                    }
+                    if (wishImageUrl && !brokenImages['__preview__']) {
+                      return (
+                        <img
+                          src={wishImageUrl}
+                          alt={wishTitle || 'Prévia'}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenImages((prev) => ({ ...prev, __preview__: true }))
+                          }
+                          className="w-11 h-11 rounded-xl object-contain p-0.5 bg-cream border border-pebble shrink-0"
+                        />
+                      );
+                    }
+                    return (
+                      <div className="w-11 h-11 rounded-xl bg-sand border border-pebble flex items-center justify-center text-stone shrink-0">
+                        <Package size={16} />
+                      </div>
+                    );
+                  })()}
                   <input
                     type="url"
-                    value={wishImageUrl.startsWith('data:') ? '' : wishImageUrl}
+                    value={
+                      wishImageUrl.startsWith('data:') || wishImageUrl.startsWith('icon:')
+                        ? ''
+                        : wishImageUrl
+                    }
                     onChange={(e) => {
                       setBrokenImages((prev) => ({ ...prev, __preview__: false }));
                       setWishImageUrl(e.target.value);
@@ -843,7 +898,9 @@ export default function SharedPage() {
                     placeholder={
                       wishImageUrl.startsWith('data:')
                         ? 'Foto enviada do aparelho'
-                        : 'https://... (copiar endereço da imagem)'
+                        : wishImageUrl.startsWith('icon:')
+                          ? 'Ícone selecionado abaixo'
+                          : 'https://... (link da foto)'
                     }
                     className="flex-1 min-w-0 px-3 py-2 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
                   />
@@ -872,11 +929,45 @@ export default function SharedPage() {
                       type="button"
                       onClick={() => setWishImageUrl('')}
                       className="w-8 h-8 rounded-lg bg-sand text-stone hover:text-clay flex items-center justify-center shrink-0"
-                      title="Remover foto"
+                      title="Limpar foto ou ícone"
                     >
                       <X size={13} />
                     </button>
                   )}
+                </div>
+
+                {/* Preset Product Icons (PETECA style) */}
+                <div>
+                  <span className="text-[10px] text-stone block mb-1.5">
+                    Ou escolha um ícone no estilo do app:
+                  </span>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {PRODUCT_ICON_OPTIONS.map((opt) => {
+                      const IconComp = opt.Icon;
+                      const encoded = `icon:${opt.key}:${opt.color}`;
+                      const selected = wishImageUrl.startsWith(`icon:${opt.key}`);
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setBrokenImages((prev) => ({ ...prev, __preview__: false }));
+                            setWishImageUrl(selected ? '' : encoded);
+                          }}
+                          title={opt.label}
+                          aria-label={opt.label}
+                          className={`h-9 rounded-xl flex items-center justify-center transition-all border ${
+                            selected
+                              ? 'text-white border-transparent scale-105 shadow-sm'
+                              : 'bg-sand border-pebble text-stone hover:text-bark'
+                          }`}
+                          style={selected ? { backgroundColor: opt.color } : undefined}
+                        >
+                          <IconComp size={15} strokeWidth={1.9} />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1006,21 +1097,38 @@ export default function SharedPage() {
                     className="bg-cream border border-pebble rounded-2xl p-4 space-y-3"
                   >
                     <div className="flex items-start gap-3">
-                      {item.image_url && !brokenImages[item.id] ? (
-                        <img
-                          src={item.image_url}
-                          alt={item.title}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
-                          }
-                          className="w-20 h-20 rounded-xl object-contain p-1 bg-cream border border-pebble shrink-0"
-                        />
-                      ) : (
-                        <div className="w-20 h-20 rounded-xl bg-sand border border-pebble flex items-center justify-center text-stone shrink-0">
-                          <Package size={24} strokeWidth={1.6} />
-                        </div>
-                      )}
+                      {(() => {
+                        const preset = parsePresetProductIcon(item.image_url);
+                        if (preset) {
+                          const PresetIcon = preset.Icon;
+                          return (
+                            <div
+                              className="w-20 h-20 rounded-xl flex items-center justify-center text-white shrink-0"
+                              style={{ backgroundColor: preset.color }}
+                            >
+                              <PresetIcon size={28} strokeWidth={1.8} />
+                            </div>
+                          );
+                        }
+                        if (item.image_url && !brokenImages[item.id]) {
+                          return (
+                            <img
+                              src={item.image_url}
+                              alt={item.title}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
+                              }
+                              className="w-20 h-20 rounded-xl object-contain p-1 bg-cream border border-pebble shrink-0"
+                            />
+                          );
+                        }
+                        return (
+                          <div className="w-20 h-20 rounded-xl bg-sand border border-pebble flex items-center justify-center text-stone shrink-0">
+                            <Package size={24} strokeWidth={1.6} />
+                          </div>
+                        );
+                      })()}
 
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -1156,24 +1264,41 @@ export default function SharedPage() {
                     className="px-4 py-3 flex items-center justify-between gap-3 opacity-75"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      {item.image_url && !brokenImages[`bought-${item.id}`] ? (
-                        <img
-                          src={item.image_url}
-                          alt={item.title}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setBrokenImages((prev) => ({
-                              ...prev,
-                              [`bought-${item.id}`]: true,
-                            }))
-                          }
-                          className="w-10 h-10 rounded-lg object-contain p-0.5 bg-cream border border-pebble grayscale shrink-0"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-lg bg-sand flex items-center justify-center text-stone shrink-0">
-                          <Check size={15} />
-                        </div>
-                      )}
+                      {(() => {
+                        const preset = parsePresetProductIcon(item.image_url);
+                        if (preset) {
+                          const PresetIcon = preset.Icon;
+                          return (
+                            <div
+                              className="w-10 h-10 rounded-lg flex items-center justify-center text-white grayscale shrink-0"
+                              style={{ backgroundColor: preset.color }}
+                            >
+                              <PresetIcon size={17} strokeWidth={1.9} />
+                            </div>
+                          );
+                        }
+                        if (item.image_url && !brokenImages[`bought-${item.id}`]) {
+                          return (
+                            <img
+                              src={item.image_url}
+                              alt={item.title}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenImages((prev) => ({
+                                  ...prev,
+                                  [`bought-${item.id}`]: true,
+                                }))
+                              }
+                              className="w-10 h-10 rounded-lg object-contain p-0.5 bg-cream border border-pebble grayscale shrink-0"
+                            />
+                          );
+                        }
+                        return (
+                          <div className="w-10 h-10 rounded-lg bg-sand flex items-center justify-center text-stone shrink-0">
+                            <Check size={15} />
+                          </div>
+                        );
+                      })()}
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-stone line-through truncate">
                           {item.title}
@@ -1249,7 +1374,7 @@ export default function SharedPage() {
             ? {
                 description: buyingWishItem.title,
                 amount: buyingWishItem.current_price ?? undefined,
-                notes: buyingWishItem.url ? `Link: ${buyingWishItem.url}` : undefined,
+                notes: buyingWishItem.notes || undefined,
               }
             : undefined
         }

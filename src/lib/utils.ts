@@ -24,8 +24,8 @@ export function formatCurrency(value: number, absolute: boolean = false): string
 export function formatDate(date: string): string {
   const parsed = parseISO(date);
   const formatted = format(parsed, "dd 'de' MMMM", { locale: ptBR });
-  if (isToday(parsed)) return `Hoje • ${formatted}`;
-  if (isYesterday(parsed)) return `Ontem • ${formatted}`;
+  if (isToday(parsed)) return `Hoje, ${formatted}`;
+  if (isYesterday(parsed)) return `Ontem, ${formatted}`;
   return formatted;
 }
 

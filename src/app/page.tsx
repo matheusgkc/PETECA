@@ -24,13 +24,13 @@ import {
   CalendarClock,
   ArrowDownLeft,
   ChevronRight,
-  Layers,
+  Leaf,
 } from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import BalanceCard from '@/components/BalanceCard';
 import QuickActions from '@/components/QuickActions';
 import TransactionList from '@/components/TransactionList';
-import IncomeExpenseChart from '@/components/IncomeExpenseChart';
+import MonthlyPulseChart from '@/components/MonthlyPulseChart';
 import TransactionModal from '@/components/TransactionModal';
 import BalanceCheckModal from '@/components/BalanceCheckModal';
 import EyeToggle from '@/components/EyeToggle';
@@ -527,130 +527,112 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <QuickActions onNewTransaction={handleNewTransaction} />
 
-      {/* Due / Overdue / Receivable Summary + Balanço de contas (somente quando há pendentes) */}
+      {/* Pendências (Vencidas, A vencer, A receber + Balanço em formato folha) */}
       {!loading &&
         dueSummary.overdueCount + dueSummary.upcomingCount + dueSummary.receivableCount >
           0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-0.5">
-            <p className="text-stone text-xs font-medium uppercase tracking-wider">
-              Acompanhamento do período
-            </p>
-            <Link
-              href="/transactions"
-              className="text-moss text-xs font-medium hover:text-bark transition-colors"
-            >
-              Ver extrato
-            </Link>
-          </div>
+        <div className="space-y-2.5">
+          <p className="text-stone text-xs font-medium uppercase tracking-wider px-0.5">
+            Pendências
+          </p>
 
-          <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden shadow-sm">
-            {/* Swipe Deck Launcher */}
-            <button
-              type="button"
-              onClick={() => setIsBalanceCheckOpen(true)}
-              className="w-full flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-sand/50 transition-colors text-left"
-            >
+          {/* Featured Leaf Balance Check Card */}
+          <button
+            type="button"
+            onClick={() => setIsBalanceCheckOpen(true)}
+            className="w-full relative overflow-hidden bg-gradient-to-br from-cream via-cream to-sand border border-pebble rounded-2xl p-4 shadow-sm hover:border-moss/50 transition-all text-left group"
+          >
+            <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-bark text-cream flex items-center justify-center shrink-0">
-                  <Layers size={17} strokeWidth={1.9} />
+                <div className="w-11 h-11 rounded-tl-2xl rounded-br-2xl rounded-tr-md rounded-bl-md bg-moss text-white flex items-center justify-center shrink-0 shadow-sm">
+                  <Leaf size={19} strokeWidth={1.9} />
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-bark">
-                    Fazer balanço de contas
+                    Balanço de contas
                   </p>
                   <p className="text-[11px] text-stone truncate">
-                    Arraste os cards para marcar pago ou pendente
+                    Deslize as folhas para marcar pago ou pendente
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {dueSummary.overdueCount + dueSummary.upcomingCount + dueSummary.receivableCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-sand border border-pebble text-[11px] font-semibold text-bark tabular-nums">
-                    {dueSummary.overdueCount + dueSummary.upcomingCount + dueSummary.receivableCount}
-                  </span>
-                )}
-                <ChevronRight size={15} className="text-stone" />
-              </div>
-            </button>
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-bark group-hover:bg-soil text-cream text-xs font-medium shrink-0 transition-colors tabular-nums">
+                <span>
+                  {dueSummary.overdueCount + dueSummary.upcomingCount + dueSummary.receivableCount}
+                </span>
+                <ChevronRight size={14} strokeWidth={2.2} />
+              </span>
+            </div>
+          </button>
 
+          {/* Pendências Summary Tiles */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {dueSummary.overdueCount > 0 && (
               <Link
                 href="/transactions?status=overdue"
-                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-sand/40 transition-colors"
+                className="bg-clay/10 border border-clay/30 hover:bg-clay/15 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-clay/12 text-clay flex items-center justify-center shrink-0">
-                    <AlertTriangle size={17} strokeWidth={1.9} />
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-clay/15 text-clay flex items-center justify-center shrink-0">
+                    <AlertTriangle size={15} strokeWidth={2} />
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-bark">Contas vencidas</p>
-                    <p className="text-[11px] text-clay">
+                  <div>
+                    <p className="text-xs font-semibold text-bark">Contas vencidas</p>
+                    <p className="text-[10px] text-clay">
                       {dueSummary.overdueCount}{' '}
-                      {dueSummary.overdueCount === 1 ? 'conta atrasada' : 'contas atrasadas'}
+                      {dueSummary.overdueCount === 1 ? 'conta' : 'contas'}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="value text-sm font-semibold text-clay tabular-nums">
-                    {valuesHidden ? '••••' : formatCurrency(dueSummary.overdueTotal, true)}
-                  </span>
-                  <ChevronRight size={15} className="text-stone" />
-                </div>
+                <p className="value text-sm sm:text-base font-semibold text-clay tabular-nums">
+                  {valuesHidden ? '••••' : formatCurrency(dueSummary.overdueTotal, true)}
+                </p>
               </Link>
             )}
 
             {dueSummary.upcomingCount > 0 && (
               <Link
                 href="/transactions?status=upcoming"
-                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-sand/40 transition-colors"
+                className="bg-[#D4A359]/12 border border-[#D4A359]/35 hover:bg-[#D4A359]/18 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#D4A359]/15 text-[#9A6B20] flex items-center justify-center shrink-0">
-                    <CalendarClock size={17} strokeWidth={1.9} />
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-[#D4A359]/20 text-[#9A6B20] flex items-center justify-center shrink-0">
+                    <CalendarClock size={15} strokeWidth={2} />
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-bark">Contas a vencer</p>
-                    <p className="text-[11px] text-stone">
+                  <div>
+                    <p className="text-xs font-semibold text-bark">Contas a vencer</p>
+                    <p className="text-[10px] text-stone">
                       {dueSummary.upcomingCount}{' '}
-                      {dueSummary.upcomingCount === 1 ? 'conta programada' : 'contas programadas'}
+                      {dueSummary.upcomingCount === 1 ? 'conta' : 'contas'}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="value text-sm font-semibold text-[#9A6B20] tabular-nums">
-                    {valuesHidden ? '••••' : formatCurrency(dueSummary.upcomingTotal, true)}
-                  </span>
-                  <ChevronRight size={15} className="text-stone" />
-                </div>
+                <p className="value text-sm sm:text-base font-semibold text-[#9A6B20] tabular-nums">
+                  {valuesHidden ? '••••' : formatCurrency(dueSummary.upcomingTotal, true)}
+                </p>
               </Link>
             )}
 
             {dueSummary.receivableTotal > 0 && (
               <Link
                 href="/transactions?status=receivable"
-                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-sand/40 transition-colors"
+                className="bg-moss/10 border border-moss/30 hover:bg-moss/15 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-moss/12 text-moss flex items-center justify-center shrink-0">
-                    <ArrowDownLeft size={17} strokeWidth={1.9} />
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-moss/15 text-moss flex items-center justify-center shrink-0">
+                    <ArrowDownLeft size={15} strokeWidth={2} />
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-bark">Entradas a receber</p>
-                    <p className="text-[11px] text-stone">
+                  <div>
+                    <p className="text-xs font-semibold text-bark">Entradas a receber</p>
+                    <p className="text-[10px] text-stone">
                       {dueSummary.receivableCount}{' '}
-                      {dueSummary.receivableCount === 1
-                        ? 'recebimento previsto'
-                        : 'recebimentos previstos'}
+                      {dueSummary.receivableCount === 1 ? 'prevista' : 'previstas'}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="value text-sm font-semibold text-moss tabular-nums">
-                    {valuesHidden ? '••••' : `+${formatCurrency(dueSummary.receivableTotal, true)}`}
-                  </span>
-                  <ChevronRight size={15} className="text-stone" />
-                </div>
+                <p className="value text-sm sm:text-base font-semibold text-moss tabular-nums">
+                  {valuesHidden ? '••••' : `+${formatCurrency(dueSummary.receivableTotal, true)}`}
+                </p>
               </Link>
             )}
           </div>
@@ -879,12 +861,9 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* Monthly Income vs Expense Chart */}
+      {/* Monthly Pulse Wave Chart */}
       {monthlyChartData.length > 0 && (
-        <IncomeExpenseChart
-          title="Entradas e saídas mensais"
-          data={monthlyChartData}
-        />
+        <MonthlyPulseChart data={monthlyChartData} />
       )}
 
       {/* Latest Transactions */}
