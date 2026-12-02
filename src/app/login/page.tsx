@@ -79,7 +79,7 @@ export default function LoginPage() {
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center space-y-2">
           <img
-            src="/logos/logoaplicativo.png?v=6"
+            src="/logos/logoaplicativo.png?v=7"
             alt="PETECA"
             width={40}
             height={40}

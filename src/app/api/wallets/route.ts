@@ -9,27 +9,35 @@ export const dynamic = 'force-dynamic';
 
 function enrichWalletsWithBalances(
   wallets: Wallet[],
-  transactions: Pick<Transaction, 'wallet_id' | 'type' | 'amount' | 'date'>[]
+  transactions: Pick<
+    Transaction,
+    'wallet_id' | 'type' | 'amount' | 'date' | 'due_date' | 'is_paid'
+  >[]
 ): Wallet[] {
   const today = getBrazilTodayDate();
   const monthPrefix = today.slice(0, 7);
 
   return wallets.map((w) => {
-    const walletTxs = transactions.filter((t) => t.wallet_id === w.id && t.date <= today);
-    const income = walletTxs
+    // Only settled (paid/received) movements affect real account balance
+    const settledTxs = transactions.filter(
+      (t) => t.wallet_id === w.id && t.date <= today && t.is_paid !== false
+    );
+    const income = settledTxs
       .filter((t) => t.type === 'income')
       .reduce((s, t) => s + Number(t.amount), 0);
-    const expense = walletTxs
+    const expense = settledTxs
       .filter((t) => t.type === 'expense')
       .reduce((s, t) => s + Number(t.amount), 0);
 
+    // Current credit card invoice reflects unpaid expenses falling in the current month
     const monthInvoice = transactions
-      .filter(
-        (t) =>
-          t.wallet_id === w.id &&
-          t.type === 'expense' &&
-          t.date.startsWith(monthPrefix)
-      )
+      .filter((t) => {
+        if (t.wallet_id !== w.id || t.type !== 'expense' || t.is_paid !== false) {
+          return false;
+        }
+        const refDate = t.due_date || t.date;
+        return refDate.startsWith(monthPrefix);
+      })
       .reduce((s, t) => s + Number(t.amount), 0);
 
     return {
@@ -65,16 +73,28 @@ export async function GET(request: NextRequest) {
       return NextResponse.json([]);
     }
 
-    const { data: txs } = await supabase
+    let { data: txs, error: txsErr } = await supabase
       .from('transactions')
-      .select('wallet_id, type, amount, date')
+      .select('wallet_id, type, amount, date, due_date, is_paid')
       .eq('user_id', user.id)
       .not('wallet_id', 'is', null);
+
+    if (txsErr && txsErr.message.toLowerCase().includes('due_date')) {
+      const retry = await supabase
+        .from('transactions')
+        .select('wallet_id, type, amount, date, is_paid')
+        .eq('user_id', user.id)
+        .not('wallet_id', 'is', null);
+      txs = (retry.data || []).map((t) => ({ ...t, due_date: null }));
+    }
 
     return NextResponse.json(
       enrichWalletsWithBalances(
         (wallets || []) as Wallet[],
-        (txs || []) as Pick<Transaction, 'wallet_id' | 'type' | 'amount' | 'date'>[]
+        (txs || []) as Pick<
+          Transaction,
+          'wallet_id' | 'type' | 'amount' | 'date' | 'due_date' | 'is_paid'
+        >[]
       )
     );
   } catch {

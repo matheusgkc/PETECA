@@ -15,7 +15,9 @@ import {
   AreaChart,
   Area,
 } from 'recharts';
+import { EyeOff } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
+import { usePrivacy } from '@/contexts/PrivacyContext';
 import type { CategorySummary } from '@/lib/types';
 import BranchIcon from './BranchIcon';
 import CategoryIcon from './CategoryIcon';
@@ -195,6 +197,7 @@ export function IncomeExpenseChart({
   data,
   title = 'Entradas e saídas',
 }: IncomeExpenseChartProps) {
+  const { valuesHidden } = usePrivacy();
   const normalizedData = data.map((d) => ({
     name: d.name ?? d.label ?? '',
     income: d.income,
@@ -206,50 +209,57 @@ export function IncomeExpenseChart({
       <h3 className="text-stone text-xs font-medium uppercase tracking-wider mb-4">
         {title}
       </h3>
-      <ResponsiveContainer width="100%" height={210}>
-        <BarChart data={normalizedData} barGap={6}>
-          <CartesianGrid
-            strokeDasharray="3 3"
-            stroke="#D4C4B0"
-            strokeOpacity={0.5}
-            vertical={false}
-          />
-          <XAxis
-            dataKey="name"
-            tick={{ fill: '#9C8B7A', fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: '#9C8B7A', fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-            width={52}
-            tickFormatter={(v: number) =>
-              v >= 1000 ? `R$${(v / 1000).toFixed(0)}k` : `R$${v}`
-            }
-          />
-          <Tooltip
-            content={<CustomBarTooltip />}
-            cursor={{ fill: 'rgba(92, 61, 30, 0.06)' }}
-          />
-          <Legend content={<BranchChartLegend />} />
-          <Bar
-            dataKey="income"
-            fill="#5F7A3A"
-            maxBarSize={28}
-            isAnimationActive={false}
-            shape={<BranchBarShape kind="income" />}
-          />
-          <Bar
-            dataKey="expense"
-            fill="#A06030"
-            maxBarSize={28}
-            isAnimationActive={false}
-            shape={<BranchBarShape kind="expense" />}
-          />
-        </BarChart>
-      </ResponsiveContainer>
+      {valuesHidden ? (
+        <div className="h-[210px] rounded-xl bg-sand/70 border border-pebble/80 flex flex-col items-center justify-center gap-2 text-stone">
+          <EyeOff size={22} strokeWidth={1.7} />
+          <p className="text-xs font-medium">Gráfico oculto no modo privacidade</p>
+        </div>
+      ) : (
+        <ResponsiveContainer width="100%" height={210}>
+          <BarChart data={normalizedData} barGap={6}>
+            <CartesianGrid
+              strokeDasharray="3 3"
+              stroke="#D4C4B0"
+              strokeOpacity={0.5}
+              vertical={false}
+            />
+            <XAxis
+              dataKey="name"
+              tick={{ fill: '#9C8B7A', fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              tick={{ fill: '#9C8B7A', fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              width={52}
+              tickFormatter={(v: number) =>
+                v >= 1000 ? `R$${(v / 1000).toFixed(0)}k` : `R$${v}`
+              }
+            />
+            <Tooltip
+              content={<CustomBarTooltip />}
+              cursor={{ fill: 'rgba(92, 61, 30, 0.06)' }}
+            />
+            <Legend content={<BranchChartLegend />} />
+            <Bar
+              dataKey="income"
+              fill="#5F7A3A"
+              maxBarSize={28}
+              isAnimationActive={false}
+              shape={<BranchBarShape kind="income" />}
+            />
+            <Bar
+              dataKey="expense"
+              fill="#A06030"
+              maxBarSize={28}
+              isAnimationActive={false}
+              shape={<BranchBarShape kind="expense" />}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      )}
     </div>
   );
 }
@@ -267,6 +277,7 @@ interface CategoryPieChartProps {
 }
 
 export function CategoryPieChart({ data, categories }: CategoryPieChartProps) {
+  const { valuesHidden } = usePrivacy();
   const chartData: CategoryPieDatum[] =
     data ??
     (categories ?? []).map((cs) => ({
@@ -291,37 +302,44 @@ export function CategoryPieChart({ data, categories }: CategoryPieChartProps) {
       <h3 className="text-stone text-xs font-medium uppercase tracking-wider mb-2">
         Gastos por categoria
       </h3>
-      <ResponsiveContainer width="100%" height={190}>
-        <PieChart>
-          <Pie
-            data={chartData}
-            cx="50%"
-            cy="50%"
-            innerRadius={56}
-            outerRadius={78}
-            paddingAngle={2}
-            cornerRadius={4}
-            dataKey="value"
-            stroke="#FBF6F0"
-            strokeWidth={2}
-          >
-            {chartData.map((entry, i) => (
-              <Cell key={`${entry.name}-${i}`} fill={entry.color} />
-            ))}
-          </Pie>
-          <Tooltip
-            formatter={(value: number) => formatCurrency(value, true)}
-            contentStyle={{
-              backgroundColor: '#FBF6F0',
-              border: '1px solid #D4C4B0',
-              borderRadius: 12,
-              fontSize: 12,
-              color: '#5C3D1E',
-            }}
-            itemStyle={{ color: '#5C3D1E', fontWeight: 600 }}
-          />
-        </PieChart>
-      </ResponsiveContainer>
+      {valuesHidden ? (
+        <div className="h-[190px] rounded-xl bg-sand/70 border border-pebble/80 flex flex-col items-center justify-center gap-2 text-stone">
+          <EyeOff size={22} strokeWidth={1.7} />
+          <p className="text-xs font-medium">Gráfico oculto no modo privacidade</p>
+        </div>
+      ) : (
+        <ResponsiveContainer width="100%" height={190}>
+          <PieChart>
+            <Pie
+              data={chartData}
+              cx="50%"
+              cy="50%"
+              innerRadius={56}
+              outerRadius={78}
+              paddingAngle={2}
+              cornerRadius={4}
+              dataKey="value"
+              stroke="#FBF6F0"
+              strokeWidth={2}
+            >
+              {chartData.map((entry, i) => (
+                <Cell key={`${entry.name}-${i}`} fill={entry.color} />
+              ))}
+            </Pie>
+            <Tooltip
+              formatter={(value: number) => formatCurrency(value, true)}
+              contentStyle={{
+                backgroundColor: '#FBF6F0',
+                border: '1px solid #D4C4B0',
+                borderRadius: 12,
+                fontSize: 12,
+                color: '#5C3D1E',
+              }}
+              itemStyle={{ color: '#5C3D1E', fontWeight: 600 }}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+      )}
 
       <div className="space-y-3 mt-4">
         {chartData.map((item) => {
@@ -337,16 +355,16 @@ export function CategoryPieChart({ data, categories }: CategoryPieChartProps) {
                 </span>
                 <span className="text-bark flex-1 truncate font-medium">{item.name}</span>
                 <span className="value text-bark font-semibold tabular-nums">
-                  {formatCurrency(item.value, true)}
+                  {valuesHidden ? '••••' : formatCurrency(item.value, true)}
                 </span>
                 <span className="text-stone w-9 text-right tabular-nums">
-                  {pct.toFixed(0)}%
+                  {valuesHidden ? '••' : `${pct.toFixed(0)}%`}
                 </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-sand overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all"
-                  style={{ width: `${pct}%`, backgroundColor: item.color }}
+                  style={{ width: `${valuesHidden ? 0 : pct}%`, backgroundColor: item.color }}
                 />
               </div>
             </div>
@@ -362,12 +380,20 @@ interface TrendLineChartProps {
 }
 
 export function TrendLineChart({ data }: TrendLineChartProps) {
+  const { valuesHidden } = usePrivacy();
+
   return (
     <div className="bg-cream border border-pebble rounded-2xl p-5">
       <h3 className="text-stone text-xs font-medium uppercase tracking-wider mb-4">
         Evolução do saldo
       </h3>
-      <ResponsiveContainer width="100%" height={165}>
+      {valuesHidden ? (
+        <div className="h-[165px] rounded-xl bg-sand/70 border border-pebble/80 flex flex-col items-center justify-center gap-2 text-stone">
+          <EyeOff size={22} strokeWidth={1.7} />
+          <p className="text-xs font-medium">Gráfico oculto no modo privacidade</p>
+        </div>
+      ) : (
+        <ResponsiveContainer width="100%" height={165}>
         <AreaChart data={data}>
           <defs>
             <linearGradient id="balanceGradient" x1="0" y1="0" x2="0" y2="1">
@@ -423,6 +449,7 @@ export function TrendLineChart({ data }: TrendLineChartProps) {
           />
         </AreaChart>
       </ResponsiveContainer>
+      )}
     </div>
   );
 }

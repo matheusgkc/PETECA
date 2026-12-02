@@ -8,10 +8,12 @@ import MonthlyReportComponent from '@/components/MonthlyReport';
 import IncomeExpenseChart from '@/components/IncomeExpenseChart';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
+import { usePrivacy } from '@/contexts/PrivacyContext';
 import { MonthlyReport, Transaction } from '@/lib/types';
 import { formatCurrency } from '@/lib/utils';
 
 export default function ReportsPage() {
+  const { valuesHidden } = usePrivacy();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [report, setReport] = useState<MonthlyReport | null>(null);
   const [prevTotals, setPrevTotals] = useState<{ income: number; expense: number }>({
@@ -174,15 +176,15 @@ export default function ReportsPage() {
               <div>
                 <p className="text-stone text-xs mb-1">Fixos</p>
                 <p className="value text-bark text-sm font-semibold tabular-nums">
-                  {formatCurrency(fixedTotal, true)}
+                  {valuesHidden ? '••••' : formatCurrency(fixedTotal, true)}
                 </p>
                 <p className="text-stone text-xs mt-0.5 tabular-nums">
-                  {fixedPercent.toFixed(1)}% do total
+                  {valuesHidden ? '•••% do total' : `${fixedPercent.toFixed(1)}% do total`}
                 </p>
                 <div className="mt-2.5 w-full bg-sand rounded-full h-2 overflow-hidden">
                   <div
                     className="bg-moss rounded-full h-2 transition-all"
-                    style={{ width: `${fixedPercent}%` }}
+                    style={{ width: `${valuesHidden ? 0 : fixedPercent}%` }}
                   />
                 </div>
               </div>
@@ -190,15 +192,15 @@ export default function ReportsPage() {
               <div>
                 <p className="text-stone text-xs mb-1">Variáveis</p>
                 <p className="value text-bark text-sm font-semibold tabular-nums">
-                  {formatCurrency(variableTotal, true)}
+                  {valuesHidden ? '••••' : formatCurrency(variableTotal, true)}
                 </p>
                 <p className="text-stone text-xs mt-0.5 tabular-nums">
-                  {variablePercent.toFixed(1)}% do total
+                  {valuesHidden ? '•••% do total' : `${variablePercent.toFixed(1)}% do total`}
                 </p>
                 <div className="mt-2.5 w-full bg-sand rounded-full h-2 overflow-hidden">
                   <div
                     className="bg-amber rounded-full h-2 transition-all"
-                    style={{ width: `${variablePercent}%` }}
+                    style={{ width: `${valuesHidden ? 0 : variablePercent}%` }}
                   />
                 </div>
               </div>
@@ -227,7 +229,7 @@ export default function ReportsPage() {
                       </div>
                     </div>
                     <p className="value text-clay font-semibold text-sm tabular-nums">
-                      {formatCurrency(t.amount, true)}
+                      {valuesHidden ? '••••' : formatCurrency(t.amount, true)}
                     </p>
                   </div>
                 ))}

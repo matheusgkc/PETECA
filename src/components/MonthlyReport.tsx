@@ -2,6 +2,7 @@
 
 import { TrendingUp, TrendingDown } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
+import { usePrivacy } from '@/contexts/PrivacyContext';
 import type { MonthlyReport as MonthlyReportType } from '@/lib/types';
 import { CategoryPieChart } from './Charts';
 import BranchIcon from './BranchIcon';
@@ -12,6 +13,7 @@ interface MonthlyReportProps {
 }
 
 export default function MonthlyReport({ report }: MonthlyReportProps) {
+  const { valuesHidden } = usePrivacy();
   const summaryCards = [
     {
       label: 'Entradas',
@@ -68,7 +70,7 @@ export default function MonthlyReport({ report }: MonthlyReportProps) {
                 <span>{card.label}</span>
               </p>
               <p className={`value text-sm font-semibold ${card.color} truncate tabular-nums`}>
-                {formatCurrency(card.value, true)}
+                {valuesHidden ? '••••' : formatCurrency(card.value, true)}
               </p>
               <div className="mt-1 inline-flex items-center justify-center gap-0.5">
                 {isPositive ? (
@@ -123,9 +125,11 @@ export default function MonthlyReport({ report }: MonthlyReportProps) {
                   </div>
                   <span className="text-xs tabular-nums shrink-0">
                     <span className={`font-semibold ${over ? 'text-clay' : 'text-bark'}`}>
-                      {formatCurrency(cs.total, true)}
+                      {valuesHidden ? '••••' : formatCurrency(cs.total, true)}
                     </span>{' '}
-                    <span className="text-stone">/ {formatCurrency(limit, true)}</span>
+                    <span className="text-stone">
+                      / {valuesHidden ? '••••' : formatCurrency(limit, true)}
+                    </span>
                   </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-sand overflow-hidden">

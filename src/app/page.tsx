@@ -17,14 +17,11 @@ import {
   Smartphone,
   CreditCard,
   Wallet as WalletIcon,
-  Plus,
-  Trash2,
   AlertTriangle,
   CalendarClock,
   ArrowDownLeft,
   ChevronRight,
   Leaf,
-  Sprout,
 } from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import BalanceCard from '@/components/BalanceCard';
@@ -36,7 +33,7 @@ import BalanceCheckModal from '@/components/BalanceCheckModal';
 import PendingDetailsModal, { PendingModalKind } from '@/components/PendingDetailsModal';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
-import GrowingTreeBanner, { getStageForBalance } from '@/components/GrowingTreeBanner';
+import GrowingTreeBanner from '@/components/GrowingTreeBanner';
 import { usePrivacy } from '@/contexts/PrivacyContext';
 import { Transaction, PeriodFilter, Wallet, SavingsGoal, PaymentStatus } from '@/lib/types';
 import { getPeriodDates, formatCurrency, getPaymentStatus } from '@/lib/utils';
@@ -64,15 +61,6 @@ export default function Dashboard() {
   const [selectedTreeGoalId, setSelectedTreeGoalId] = useState<string>('all');
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
-
-  // Caixinhas UI states
-  const [showNewGoalForm, setShowNewGoalForm] = useState(false);
-  const [newGoalName, setNewGoalName] = useState('');
-  const [newGoalTarget, setNewGoalTarget] = useState('');
-  const [newGoalInitial, setNewGoalInitial] = useState('');
-  const [activeGoalAdjustId, setActiveGoalAdjustId] = useState<string | null>(null);
-  const [goalAdjustAmount, setGoalAdjustAmount] = useState('');
-  const [savingGoalOp, setSavingGoalOp] = useState(false);
 
   const { valuesHidden } = usePrivacy();
 
@@ -290,66 +278,15 @@ export default function Dashboard() {
     fetchWallets();
   };
 
-  const handleCreateGoal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const target = parseFloat(newGoalTarget.replace(',', '.'));
-    const initial = parseFloat(newGoalInitial.replace(',', '.') || '0') || 0;
-    if (!newGoalName.trim() || !Number.isFinite(target) || target <= 0) return;
-
-    setSavingGoalOp(true);
-    try {
-      const res = await fetch('/api/goals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newGoalName.trim(),
-          target_amount: target,
-          current_amount: initial,
-        }),
-      });
-      if (res.ok) {
-        setNewGoalName('');
-        setNewGoalTarget('');
-        setNewGoalInitial('');
-        setShowNewGoalForm(false);
-        fetchGoals();
-      }
-    } finally {
-      setSavingGoalOp(false);
-    }
-  };
-
-  const handleAdjustGoal = async (goalId: string, sign: 1 | -1) => {
-    const val = parseFloat(goalAdjustAmount.replace(',', '.'));
-    if (!Number.isFinite(val) || val <= 0) return;
-
-    setSavingGoalOp(true);
-    try {
-      const res = await fetch(`/api/goals/${goalId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ delta: sign * val }),
-      });
-      if (res.ok) {
-        setGoalAdjustAmount('');
-        setActiveGoalAdjustId(null);
-        fetchGoals();
-      }
-    } finally {
-      setSavingGoalOp(false);
-    }
-  };
-
-  const handleDeleteGoal = async (goalId: string) => {
-    setSavingGoalOp(true);
-    try {
-      const res = await fetch(`/api/goals/${goalId}`, { method: 'DELETE' });
-      if (res.ok) {
-        if (selectedTreeGoalId === goalId) setSelectedTreeGoalId('all');
-        fetchGoals();
-      }
-    } finally {
-      setSavingGoalOp(false);
+  const handleAdjustGoal = async (goalId: string, delta: number) => {
+    if (!Number.isFinite(delta) || delta === 0) return;
+    const res = await fetch(`/api/goals/${goalId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ delta }),
+    });
+    if (res.ok) {
+      fetchGoals();
     }
   };
 
@@ -453,7 +390,7 @@ export default function Dashboard() {
       <div className="flex items-center justify-between">
         <div className="flex items-center">
           <img
-            src="/logos/logoaplicativo.png?v=6"
+            src="/logos/logoaplicativo.png?v=7"
             alt="PETECA"
             width={40}
             height={40}
@@ -519,7 +456,7 @@ export default function Dashboard() {
         goals={goals}
         selectedGoalId={selectedTreeGoalId}
         onSelectGoal={setSelectedTreeGoalId}
-        onPlantSeed={() => setShowNewGoalForm(true)}
+        onAdjustGoal={handleAdjustGoal}
         loading={treeLoading}
       />
 
@@ -716,192 +653,6 @@ export default function Dashboard() {
           </div>
         </div>
       )}
-
-      {/* Caixinhas / Sub-metas */}
-      <div className="space-y-2.5">
-        <div className="flex justify-between items-center">
-          <p className="text-stone text-xs font-medium uppercase tracking-wider">
-            Caixinhas
-          </p>
-          <button
-            type="button"
-            onClick={() => setShowNewGoalForm((v) => !v)}
-            className="inline-flex items-center gap-1 text-moss text-xs font-medium hover:text-bark transition-colors"
-          >
-            <Plus size={13} strokeWidth={2.2} />
-            <span>{showNewGoalForm ? 'Fechar' : 'Nova caixinha'}</span>
-          </button>
-        </div>
-
-        {showNewGoalForm && (
-          <form
-            onSubmit={handleCreateGoal}
-            className="bg-cream border border-pebble rounded-2xl p-4 space-y-2.5"
-          >
-            <input
-              type="text"
-              placeholder="Nome (ex.: Viagem, Reserva)"
-              value={newGoalName}
-              onChange={(e) => setNewGoalName(e.target.value)}
-              required
-              className="w-full bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="1"
-                placeholder="Meta (R$)"
-                value={newGoalTarget}
-                onChange={(e) => setNewGoalTarget(e.target.value)}
-                required
-                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
-              />
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                placeholder="Guardado (R$)"
-                value={newGoalInitial}
-                onChange={(e) => setNewGoalInitial(e.target.value)}
-                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={savingGoalOp}
-              className="w-full py-2.5 rounded-xl bg-moss hover:bg-bark text-white text-xs font-medium transition-colors disabled:opacity-50"
-            >
-              {savingGoalOp ? 'Salvando...' : 'Criar caixinha'}
-            </button>
-          </form>
-        )}
-
-        {goals.length === 0 && !showNewGoalForm ? (
-          <div className="bg-cream border border-pebble rounded-2xl p-4 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-sand flex items-center justify-center text-moss">
-                <Sprout size={16} strokeWidth={1.9} />
-              </span>
-              <p className="text-xs text-stone">
-                Cada caixinha é uma semente que faz sua árvore crescer acima.
-              </p>
-            </div>
-          </div>
-        ) : (
-          goals.length > 0 && (
-            <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden">
-              {goals.map((g) => {
-                const pct =
-                  g.target_amount > 0
-                    ? Math.min(100, (g.current_amount / g.target_amount) * 100)
-                    : 0;
-                const { stage: goalStage } = getStageForBalance(
-                  g.current_amount,
-                  g.target_amount
-                );
-                const isSelectedOnTree = selectedTreeGoalId === g.id;
-                const isAdjusting = activeGoalAdjustId === g.id;
-                return (
-                  <div
-                    key={g.id}
-                    className={`p-4 space-y-2 transition-colors ${
-                      isSelectedOnTree ? 'bg-moss/5' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedTreeGoalId(isSelectedOnTree ? 'all' : g.id)
-                        }
-                        className="min-w-0 text-left group"
-                        title="Visualizar esta semente na árvore"
-                      >
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-medium text-bark group-hover:text-moss truncate transition-colors">
-                            {g.name}
-                          </p>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-moss/12 text-moss text-[10px] font-medium shrink-0">
-                            <Sprout size={10} strokeWidth={2} />
-                            {goalStage.name}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-stone tabular-nums mt-0.5">
-                          {valuesHidden
-                            ? '•••• / ••••'
-                            : `${formatCurrency(g.current_amount, true)} de ${formatCurrency(g.target_amount, true)}`}{' '}
-                          ({pct.toFixed(0)}%)
-                        </p>
-                      </button>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveGoalAdjustId(isAdjusting ? null : g.id);
-                            setGoalAdjustAmount('');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-sand border border-pebble text-[11px] font-medium text-bark hover:bg-pebble/40"
-                        >
-                          {isAdjusting ? 'Fechar' : 'Movimentar'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteGoal(g.id)}
-                          className="p-1.5 rounded-lg text-stone hover:text-clay"
-                          aria-label={`Excluir ${g.name}`}
-                        >
-                          <Trash2 size={13} strokeWidth={1.8} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="w-full h-2 rounded-full bg-sand overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${pct}%`, backgroundColor: g.color || '#5F7A3A' }}
-                      />
-                    </div>
-
-                    {isAdjusting && (
-                      <div className="flex items-center gap-2 pt-1">
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          step="0.01"
-                          min="0.01"
-                          placeholder="Valor (R$)"
-                          value={goalAdjustAmount}
-                          onChange={(e) => setGoalAdjustAmount(e.target.value)}
-                          className="flex-1 min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark tabular-nums"
-                        />
-                        <button
-                          type="button"
-                          disabled={savingGoalOp}
-                          onClick={() => handleAdjustGoal(g.id, 1)}
-                          className="px-3 py-2 rounded-xl bg-moss text-white text-xs font-medium shrink-0"
-                        >
-                          + Guardar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingGoalOp}
-                          onClick={() => handleAdjustGoal(g.id, -1)}
-                          className="px-3 py-2 rounded-xl bg-sand border border-pebble text-clay text-xs font-medium shrink-0"
-                        >
-                          - Retirar
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )
-        )}
-      </div>
 
       {/* Monthly Pulse Wave Chart */}
       {monthlyChartData.length > 0 && (

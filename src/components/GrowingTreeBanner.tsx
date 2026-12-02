@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Sprout } from 'lucide-react';
+import Link from 'next/link';
+import { Sprout, Settings2, Plus, Minus } from 'lucide-react';
+import { usePrivacy } from '@/contexts/PrivacyContext';
 import { formatCurrency } from '@/lib/utils';
 import type { SavingsGoal } from '@/lib/types';
 
@@ -328,6 +330,7 @@ interface GrowingTreeBannerProps {
   selectedGoalId?: string;
   onSelectGoal?: (id: string) => void;
   onPlantSeed?: () => void;
+  onAdjustGoal?: (goalId: string, delta: number) => Promise<void>;
   loading?: boolean;
 }
 
@@ -338,9 +341,28 @@ export default function GrowingTreeBanner({
   selectedGoalId = 'all',
   onSelectGoal,
   onPlantSeed,
+  onAdjustGoal,
   loading = false,
 }: GrowingTreeBannerProps) {
+  const { valuesHidden } = usePrivacy();
   const [phase, setPhase] = useState<DayPhase>('afternoon');
+  const [showAdjust, setShowAdjust] = useState(false);
+  const [adjustValue, setAdjustValue] = useState('');
+  const [adjustBusy, setAdjustBusy] = useState(false);
+
+  const handleAdjust = async (sign: 1 | -1) => {
+    if (!activeSingleGoal || !onAdjustGoal) return;
+    const val = parseFloat(adjustValue.replace(',', '.'));
+    if (!Number.isFinite(val) || val <= 0) return;
+    setAdjustBusy(true);
+    try {
+      await onAdjustGoal(activeSingleGoal.id, sign * val);
+      setAdjustValue('');
+      setShowAdjust(false);
+    } finally {
+      setAdjustBusy(false);
+    }
+  };
 
   useEffect(() => {
     const updatePhase = () => {
@@ -406,7 +428,11 @@ export default function GrowingTreeBanner({
             </span>
           </div>
 
-          {goalReached ? (
+          {valuesHidden ? (
+            <span className="text-[11px] font-medium text-stone tabular-nums shrink-0">
+              ••••
+            </span>
+          ) : goalReached ? (
             <span className="text-[11px] font-medium text-moss shrink-0">
               Meta atingida
             </span>
@@ -437,58 +463,149 @@ export default function GrowingTreeBanner({
         <div className="w-full h-1.5 rounded-full bg-sand overflow-hidden">
           <div
             className="h-full rounded-full bg-moss transition-all duration-700"
-            style={{ width: `${progress}%` }}
+            style={{ width: `${valuesHidden ? 0 : progress}%` }}
           />
         </div>
 
         {hasGoals ? (
-          <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5">
-            <button
-              type="button"
-              onClick={() => onSelectGoal?.('all')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-colors ${
-                selectedGoalId === 'all'
-                  ? 'bg-bark text-cream'
-                  : 'bg-sand border border-pebble text-stone hover:text-bark'
-              }`}
-            >
-              <Sprout size={11} strokeWidth={2} />
-              <span>Todas</span>
-            </button>
-            {goals.map((g) => {
-              const selected = selectedGoalId === g.id;
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => onSelectGoal?.(g.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-colors ${
-                    selected
-                      ? 'bg-moss text-white'
-                      : 'bg-sand border border-pebble text-stone hover:text-bark'
-                  }`}
-                >
-                  {g.name}
-                </button>
-              );
-            })}
+          <div className="space-y-2 pt-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdjust(false);
+                  onSelectGoal?.('all');
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-colors ${
+                  selectedGoalId === 'all'
+                    ? 'bg-bark text-cream'
+                    : 'bg-sand border border-pebble text-stone hover:text-bark'
+                }`}
+              >
+                <Sprout size={11} strokeWidth={2} />
+                <span>Todas</span>
+              </button>
+              {goals.map((g) => {
+                const selected = selectedGoalId === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      setShowAdjust(false);
+                      onSelectGoal?.(g.id);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-colors ${
+                      selected
+                        ? 'bg-moss text-white'
+                        : 'bg-sand border border-pebble text-stone hover:text-bark'
+                    }`}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: selected ? '#FFFFFF' : g.color || '#5F7A3A' }}
+                    />
+                    <span>{g.name}</span>
+                  </button>
+                );
+              })}
+              <Link
+                href="/settings#caixinhas"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sand/70 border border-pebble text-[11px] font-medium text-stone hover:text-bark shrink-0 transition-colors ml-auto"
+                title="Criar ou editar caixinhas"
+              >
+                <Settings2 size={11} strokeWidth={2} />
+                <span>Gerenciar</span>
+              </Link>
+            </div>
+
+            {activeSingleGoal && onAdjustGoal && (
+              <div className="pt-0.5">
+                {!showAdjust ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-stone tabular-nums">
+                      {valuesHidden
+                        ? '•••• guardado'
+                        : `${Math.min(100, (Number(activeSingleGoal.current_amount || 0) / Math.max(1, Number(activeSingleGoal.target_amount || 1))) * 100).toFixed(0)}% da semente`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdjust(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-moss/15 text-moss hover:bg-moss hover:text-white text-[11px] font-medium transition-colors"
+                    >
+                      <Plus size={11} strokeWidth={2.2} />
+                      <span>Guardar / Retirar</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0.01"
+                      placeholder="Valor (R$)"
+                      value={adjustValue}
+                      onChange={(e) => setAdjustValue(e.target.value)}
+                      className="flex-1 min-w-0 bg-sand border border-pebble rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-bark focus:outline-none focus:border-bark tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      disabled={adjustBusy}
+                      onClick={() => handleAdjust(1)}
+                      className="inline-flex items-center gap-0.5 px-2.5 py-1.5 rounded-lg bg-moss text-white text-[11px] font-medium shrink-0 disabled:opacity-50"
+                    >
+                      <Plus size={11} strokeWidth={2.2} />
+                      <span>Guardar</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={adjustBusy}
+                      onClick={() => handleAdjust(-1)}
+                      className="inline-flex items-center gap-0.5 px-2.5 py-1.5 rounded-lg bg-sand border border-pebble text-clay text-[11px] font-medium shrink-0 disabled:opacity-50"
+                    >
+                      <Minus size={11} strokeWidth={2.2} />
+                      <span>Retirar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAdjust(false);
+                        setAdjustValue('');
+                      }}
+                      className="px-2 py-1.5 text-[11px] text-stone hover:text-bark shrink-0"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
-          onPlantSeed && (
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <p className="text-[11px] text-stone">
-                Suas caixinhas são as sementes que fazem esta árvore crescer.
-              </p>
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <p className="text-[11px] text-stone">
+              Crie suas caixinhas nas configurações para cultivar esta árvore.
+            </p>
+            {onPlantSeed ? (
               <button
                 type="button"
                 onClick={onPlantSeed}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-moss/15 text-moss hover:bg-moss hover:text-white text-[11px] font-medium shrink-0 transition-colors"
               >
                 <Sprout size={11} strokeWidth={2} />
-                <span>Plantar</span>
+                <span>Criar caixinha</span>
               </button>
-            </div>
-          )
+            ) : (
+              <Link
+                href="/settings#caixinhas"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-moss/15 text-moss hover:bg-moss hover:text-white text-[11px] font-medium shrink-0 transition-colors"
+              >
+                <Sprout size={11} strokeWidth={2} />
+                <span>Criar caixinha</span>
+              </Link>
+            )}
+          </div>
         )}
       </div>
     </div>

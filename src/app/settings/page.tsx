@@ -18,8 +18,9 @@ import {
   Upload,
   Download,
   Repeat,
+  Sprout,
 } from 'lucide-react';
-import { Category, RecurringTemplate, Transaction, Wallet, WalletKind } from '@/lib/types';
+import { Category, RecurringTemplate, SavingsGoal, Transaction, Wallet, WalletKind } from '@/lib/types';
 import { formatCurrency } from '@/lib/utils';
 import { downloadTransactionsCsv } from '@/lib/csv';
 import ImportCsvModal from '@/components/ImportCsvModal';
@@ -100,6 +101,18 @@ export default function SettingsPage() {
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalSavedMsg, setGoalSavedMsg] = useState<string | null>(null);
 
+  // Caixinhas (Sementes da árvore)
+  const [caixinhas, setCaixinhas] = useState<SavingsGoal[]>([]);
+  const [showCaixinhaForm, setShowCaixinhaForm] = useState(false);
+  const [editingCaixinha, setEditingCaixinha] = useState<SavingsGoal | null>(null);
+  const [caixinhaName, setCaixinhaName] = useState('');
+  const [caixinhaTarget, setCaixinhaTarget] = useState('');
+  const [caixinhaCurrent, setCaixinhaCurrent] = useState('0');
+  const [caixinhaColor, setCaixinhaColor] = useState('#5F7A3A');
+  const [savingCaixinha, setSavingCaixinha] = useState(false);
+  const [confirmDeleteCaixinhaId, setConfirmDeleteCaixinhaId] = useState<string | null>(null);
+  const [caixinhaErrorMsg, setCaixinhaErrorMsg] = useState<string | null>(null);
+
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [dataTransferMsg, setDataTransferMsg] = useState<string | null>(null);
@@ -152,6 +165,26 @@ export default function SettingsPage() {
     }
   }, []);
 
+  const fetchCaixinhas = useCallback(async () => {
+    try {
+      const res = await fetch('/api/goals');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setCaixinhas(
+            data.map((g: SavingsGoal) => ({
+              ...g,
+              target_amount: Number(g.target_amount),
+              current_amount: Number(g.current_amount),
+            }))
+          );
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const fetchCurrentUser = useCallback(async () => {
     try {
       const res = await fetch('/api/auth/me');
@@ -169,8 +202,9 @@ export default function SettingsPage() {
     fetchCategories();
     fetchTemplates();
     fetchGoal();
+    fetchCaixinhas();
     fetchCurrentUser();
-  }, [fetchWallets, fetchCategories, fetchTemplates, fetchGoal, fetchCurrentUser]);
+  }, [fetchWallets, fetchCategories, fetchTemplates, fetchGoal, fetchCaixinhas, fetchCurrentUser]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -319,6 +353,82 @@ export default function SettingsPage() {
     } finally {
       setSavingGoal(false);
     }
+  };
+
+  const resetCaixinhaForm = () => {
+    setEditingCaixinha(null);
+    setCaixinhaName('');
+    setCaixinhaTarget('');
+    setCaixinhaCurrent('0');
+    setCaixinhaColor('#5F7A3A');
+    setShowCaixinhaForm(false);
+    setCaixinhaErrorMsg(null);
+  };
+
+  const handleSaveCaixinha = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCaixinhaErrorMsg(null);
+    const target = parseFloat(caixinhaTarget.replace(',', '.'));
+    const current = parseFloat((caixinhaCurrent || '0').replace(',', '.'));
+    if (!caixinhaName.trim()) {
+      setCaixinhaErrorMsg('Informe o nome da caixinha.');
+      return;
+    }
+    if (!Number.isFinite(target) || target <= 0) {
+      setCaixinhaErrorMsg('Informe uma meta maior que zero.');
+      return;
+    }
+
+    setSavingCaixinha(true);
+    try {
+      const body = {
+        name: caixinhaName.trim(),
+        target_amount: target,
+        current_amount: Number.isFinite(current) && current >= 0 ? current : 0,
+        color: caixinhaColor,
+      };
+      const res = editingCaixinha
+        ? await fetch(`/api/goals/${editingCaixinha.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+        : await fetch('/api/goals', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        setCaixinhaErrorMsg(err?.error || 'Erro ao salvar caixinha.');
+        return;
+      }
+      resetCaixinhaForm();
+      fetchCaixinhas();
+    } finally {
+      setSavingCaixinha(false);
+    }
+  };
+
+  const handleEditCaixinha = (g: SavingsGoal) => {
+    setEditingCaixinha(g);
+    setCaixinhaName(g.name);
+    setCaixinhaTarget(String(g.target_amount));
+    setCaixinhaCurrent(String(g.current_amount));
+    setCaixinhaColor(g.color || '#5F7A3A');
+    setShowCaixinhaForm(true);
+    setConfirmDeleteCaixinhaId(null);
+    setCaixinhaErrorMsg(null);
+  };
+
+  const handleDeleteCaixinha = async (id: string) => {
+    if (confirmDeleteCaixinhaId !== id) {
+      setConfirmDeleteCaixinhaId(id);
+      return;
+    }
+    await fetch(`/api/goals/${id}`, { method: 'DELETE' });
+    setConfirmDeleteCaixinhaId(null);
+    fetchCaixinhas();
   };
 
   const handleSaveCategory = async () => {
@@ -602,41 +712,222 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Meta da árvore */}
-      <section className="space-y-3">
-        <h2 className="text-stone text-xs font-medium uppercase tracking-wider px-1">
-          Meta da árvore
-        </h2>
+      {/* Caixinhas (Sementes da árvore) */}
+      <section id="caixinhas" className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-stone text-xs font-medium uppercase tracking-wider">
+            Caixinhas e semente
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              resetCaixinhaForm();
+              setShowCaixinhaForm(true);
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-bark hover:bg-soil text-cream text-xs font-medium transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.2} />
+            <span>Nova caixinha</span>
+          </button>
+        </div>
+
         <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
-          <p className="text-xs text-stone leading-relaxed">
-            Defina o valor de saldo conquistado para completar o crescimento da árvore na tela inicial.
-          </p>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 flex items-center bg-sand border border-pebble rounded-xl px-3.5 py-2.5 focus-within:border-bark">
-              <span className="text-xs font-medium text-stone mr-2">R$</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="1"
-                value={goalInput}
-                onChange={(e) => setGoalInput(e.target.value)}
-                placeholder="15000"
-                className="w-full min-w-0 bg-transparent text-base sm:text-sm text-bark font-medium focus:outline-none tabular-nums"
-                aria-label="Valor da meta"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={handleSaveGoal}
-              disabled={savingGoal}
-              className="px-5 py-2.5 bg-moss hover:bg-bark text-white text-xs font-medium rounded-xl transition-colors disabled:opacity-50 shrink-0"
-            >
-              {savingGoal ? 'Salvando...' : 'Salvar'}
-            </button>
+          <div className="flex items-start gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-moss/15 text-moss flex items-center justify-center shrink-0">
+              <Sprout size={16} strokeWidth={1.9} />
+            </span>
+            <p className="text-xs text-stone leading-relaxed">
+              Crie suas caixinhas com nome e valor de meta. Na tela inicial, cada caixinha funciona como uma semente que cresce conforme você guarda.
+            </p>
           </div>
-          {goalSavedMsg && (
-            <p className="text-xs text-moss font-medium">{goalSavedMsg}</p>
+
+          {showCaixinhaForm && (
+            <form onSubmit={handleSaveCaixinha} className="pt-3 border-t border-pebble space-y-3">
+              <p className="font-display text-sm font-medium text-bark">
+                {editingCaixinha ? 'Editar caixinha' : 'Nova caixinha'}
+              </p>
+              <input
+                type="text"
+                value={caixinhaName}
+                onChange={(e) => setCaixinhaName(e.target.value)}
+                placeholder="Nome (ex.: Reserva de emergência, Viagem)"
+                required
+                className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+              />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-stone mb-1">
+                    Meta (R$)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="1"
+                    value={caixinhaTarget}
+                    onChange={(e) => setCaixinhaTarget(e.target.value)}
+                    placeholder="5000"
+                    required
+                    className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-stone mb-1">
+                    Já guardado (R$)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    value={caixinhaCurrent}
+                    onChange={(e) => setCaixinhaCurrent(e.target.value)}
+                    placeholder="0"
+                    className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
+                  />
+                </div>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium text-stone mb-1.5">Cor</p>
+                <div className="flex flex-wrap gap-2">
+                  {NATURE_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setCaixinhaColor(hex)}
+                      aria-label={`Selecionar cor ${hex}`}
+                      className={`w-7 h-7 rounded-full transition-transform ${
+                        caixinhaColor === hex
+                          ? 'ring-2 ring-bark ring-offset-2 ring-offset-cream scale-105'
+                          : ''
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+              {caixinhaErrorMsg && (
+                <p className="text-xs font-medium text-clay">{caixinhaErrorMsg}</p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={savingCaixinha}
+                  className="flex-1 py-2.5 bg-moss hover:bg-bark text-white text-xs font-medium rounded-xl transition-colors disabled:opacity-50"
+                >
+                  {savingCaixinha
+                    ? 'Salvando...'
+                    : editingCaixinha
+                      ? 'Atualizar caixinha'
+                      : 'Criar caixinha'}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetCaixinhaForm}
+                  className="px-4 py-2.5 bg-sand hover:bg-pebble/50 text-stone text-xs font-medium rounded-xl transition-colors"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
+
+          {caixinhas.length > 0 && (
+            <div className="pt-2 border-t border-pebble divide-y divide-pebble">
+              {caixinhas.map((g) => {
+                const pct =
+                  g.target_amount > 0
+                    ? Math.min(100, (g.current_amount / g.target_amount) * 100)
+                    : 0;
+                return (
+                  <div key={g.id} className="py-3 first:pt-1 last:pb-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: g.color || '#5F7A3A' }}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-bark truncate">{g.name}</p>
+                          <p className="text-[11px] text-stone tabular-nums">
+                            {formatCurrency(g.current_amount, true)} de {formatCurrency(g.target_amount, true)} ({pct.toFixed(0)}%)
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleEditCaixinha(g)}
+                          className="p-2 rounded-xl text-stone hover:text-bark hover:bg-sand transition-colors"
+                          aria-label={`Editar ${g.name}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
+                        </button>
+                        {confirmDeleteCaixinhaId === g.id ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCaixinha(g.id)}
+                            className="px-2.5 py-1 rounded-xl bg-clay text-white text-[11px] font-medium"
+                          >
+                            Confirmar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCaixinha(g.id)}
+                            className="p-2 rounded-xl text-stone hover:text-clay hover:bg-sand transition-colors"
+                            aria-label={`Excluir ${g.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-sand overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${pct}%`, backgroundColor: g.color || '#5F7A3A' }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {caixinhas.length === 0 && !showCaixinhaForm && (
+            <div className="pt-3 border-t border-pebble space-y-2">
+              <p className="text-[11px] text-stone">
+                Ou defina uma meta geral de saldo caso ainda não use caixinhas:
+              </p>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex items-center bg-sand border border-pebble rounded-xl px-3.5 py-2.5 focus-within:border-bark">
+                  <span className="text-xs font-medium text-stone mr-2">R$</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="1"
+                    value={goalInput}
+                    onChange={(e) => setGoalInput(e.target.value)}
+                    placeholder="15000"
+                    className="w-full min-w-0 bg-transparent text-base sm:text-sm text-bark font-medium focus:outline-none tabular-nums"
+                    aria-label="Valor da meta geral"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSaveGoal}
+                  disabled={savingGoal}
+                  className="px-5 py-2.5 bg-moss hover:bg-bark text-white text-xs font-medium rounded-xl transition-colors disabled:opacity-50 shrink-0"
+                >
+                  {savingGoal ? 'Salvando...' : 'Salvar'}
+                </button>
+              </div>
+              {goalSavedMsg && (
+                <p className="text-xs text-moss font-medium">{goalSavedMsg}</p>
+              )}
+            </div>
           )}
         </div>
       </section>

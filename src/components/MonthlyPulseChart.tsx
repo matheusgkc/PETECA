@@ -9,6 +9,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
+import { EyeOff } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { usePrivacy } from '@/contexts/PrivacyContext';
 import BranchIcon from './BranchIcon';
@@ -90,66 +91,75 @@ export default function MonthlyPulseChart({ data }: MonthlyPulseChartProps) {
         </div>
       </div>
 
-      <ResponsiveContainer width="100%" height={185}>
-        <AreaChart data={data} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
-          <defs>
-            <linearGradient id="petecaIncomeWave" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#5F7A3A" stopOpacity={0.28} />
-              <stop offset="95%" stopColor="#5F7A3A" stopOpacity={0.02} />
-            </linearGradient>
-            <linearGradient id="petecaExpenseWave" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#A06030" stopOpacity={0.24} />
-              <stop offset="95%" stopColor="#A06030" stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid
-            strokeDasharray="3 3"
-            stroke="#D4C4B0"
-            strokeOpacity={0.45}
-            vertical={false}
-          />
-          <XAxis
-            dataKey="label"
-            tick={{ fill: '#9C8B7A', fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: '#9C8B7A', fontSize: 10 }}
-            axisLine={false}
-            tickLine={false}
-            width={48}
-            tickFormatter={(v: number) =>
-              v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
-            }
-          />
-          <Tooltip content={<PulseTooltip />} />
-          <Area
-            type="monotone"
-            dataKey="income"
-            stroke="#5F7A3A"
-            strokeWidth={2.2}
-            fill="url(#petecaIncomeWave)"
-            isAnimationActive={false}
-            dot={{ r: 3, fill: '#5F7A3A', strokeWidth: 0 }}
-            activeDot={{ r: 5, fill: '#5F7A3A' }}
-          />
-          <Area
-            type="monotone"
-            dataKey="expense"
-            stroke="#A06030"
-            strokeWidth={2.2}
-            fill="url(#petecaExpenseWave)"
-            isAnimationActive={false}
-            dot={{ r: 3, fill: '#A06030', strokeWidth: 0 }}
-            activeDot={{ r: 5, fill: '#A06030' }}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
+      {valuesHidden ? (
+        <div className="h-[185px] rounded-xl bg-sand/70 border border-pebble/80 flex flex-col items-center justify-center gap-2 text-stone">
+          <EyeOff size={22} strokeWidth={1.7} />
+          <p className="text-xs font-medium">Gráfico oculto no modo privacidade</p>
+        </div>
+      ) : (
+        <>
+          <ResponsiveContainer width="100%" height={185}>
+            <AreaChart data={data} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
+              <defs>
+                <linearGradient id="petecaIncomeWave" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#5F7A3A" stopOpacity={0.28} />
+                  <stop offset="95%" stopColor="#5F7A3A" stopOpacity={0.02} />
+                </linearGradient>
+                <linearGradient id="petecaExpenseWave" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#A06030" stopOpacity={0.24} />
+                  <stop offset="95%" stopColor="#A06030" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                stroke="#D4C4B0"
+                strokeOpacity={0.45}
+                vertical={false}
+              />
+              <XAxis
+                dataKey="label"
+                tick={{ fill: '#9C8B7A', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tick={{ fill: '#9C8B7A', fontSize: 10 }}
+                axisLine={false}
+                tickLine={false}
+                width={48}
+                tickFormatter={(v: number) =>
+                  v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+                }
+              />
+              <Tooltip content={<PulseTooltip />} />
+              <Area
+                type="monotone"
+                dataKey="income"
+                stroke="#5F7A3A"
+                strokeWidth={2.2}
+                fill="url(#petecaIncomeWave)"
+                isAnimationActive={false}
+                dot={{ r: 3, fill: '#5F7A3A', strokeWidth: 0 }}
+                activeDot={{ r: 5, fill: '#5F7A3A' }}
+              />
+              <Area
+                type="monotone"
+                dataKey="expense"
+                stroke="#A06030"
+                strokeWidth={2.2}
+                fill="url(#petecaExpenseWave)"
+                isAnimationActive={false}
+                dot={{ r: 3, fill: '#A06030', strokeWidth: 0 }}
+                activeDot={{ r: 5, fill: '#A06030' }}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
 
-      <p className="text-[11px] text-stone text-center pt-1">
-        {positiveMonths} de {data.length} meses com saldo positivo
-      </p>
+          <p className="text-[11px] text-stone text-center pt-1">
+            {positiveMonths} de {data.length} meses com saldo positivo
+          </p>
+        </>
+      )}
     </div>
   );
 }
