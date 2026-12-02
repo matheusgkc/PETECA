@@ -55,6 +55,7 @@ export default function TransactionModal({
   const [categoryId, setCategoryId] = useState(transaction?.category_id ?? '');
   const [walletId, setWalletId] = useState(transaction?.wallet_id ?? '');
   const [date, setDate] = useState(transaction?.date ?? getTodayLocalDate());
+  const [dueDate, setDueDate] = useState(transaction?.due_date ?? '');
   const [isFixed, setIsFixed] = useState(transaction?.is_fixed ?? false);
   const [frequency, setFrequency] = useState<FrequencyMode>(
     transaction?.is_recurring ? 'recurring' : 'single'
@@ -168,6 +169,7 @@ export default function TransactionModal({
       setCategoryId(transaction.category_id);
       setWalletId(transaction.wallet_id ?? '');
       setDate(transaction.date);
+      setDueDate(transaction.due_date ?? '');
       setIsFixed(transaction.is_fixed);
       setFrequency(transaction.is_recurring ? 'recurring' : 'single');
       setRecurrenceInterval(transaction.recurrence_interval ?? 'monthly');
@@ -188,6 +190,7 @@ export default function TransactionModal({
       setCategoryId('');
       setWalletId('');
       setDate(todayStr);
+      setDueDate('');
       setIsFixed(false);
       setFrequency('single');
       setRecurrenceInterval('monthly');
@@ -221,10 +224,37 @@ export default function TransactionModal({
 
   const handleDateChange = (nextDate: string) => {
     setDate(nextDate);
-    if (!isEditing && !statusTouched) {
+    if (!isEditing && !statusTouched && !dueDate) {
       const todayStr = getTodayLocalDate();
       setPaymentStatus(nextDate <= todayStr ? 'paid' : 'upcoming');
     }
+  };
+
+  const handleDueDateChange = (nextDue: string) => {
+    setDueDate(nextDue);
+    if (!isEditing && !statusTouched) {
+      const todayStr = getTodayLocalDate();
+      const refDate = nextDue || date;
+      if (type === 'income') {
+        setPaymentStatus(refDate <= todayStr ? 'paid' : 'upcoming');
+      } else if (nextDue) {
+        setPaymentStatus(
+          nextDue < todayStr ? 'overdue' : nextDue > todayStr ? 'upcoming' : 'paid'
+        );
+      } else {
+        setPaymentStatus(date <= todayStr ? 'paid' : 'upcoming');
+      }
+    }
+  };
+
+  const handleToggleFixed = () => {
+    setIsFixed((prev) => {
+      const next = !prev;
+      if (next && !isProjected && !isInstallmentItem && frequency === 'single') {
+        setFrequency('recurring');
+      }
+      return next;
+    });
   };
 
   const handleTypeChange = (nextType: 'income' | 'expense') => {
@@ -276,6 +306,7 @@ export default function TransactionModal({
       wallet_id: walletId || null,
       merchant: transaction?.merchant ?? undefined,
       date,
+      due_date: dueDate || null,
       is_fixed: type === 'expense' ? isFixed : false,
       is_recurring: isRec,
       recurrence_interval: isRec ? recurrenceInterval : undefined,
@@ -525,17 +556,43 @@ export default function TransactionModal({
             </div>
           )}
 
-          {/* Date */}
-          <div className="min-w-0 w-full overflow-hidden">
-            <label className="text-[11px] font-medium text-stone mb-1.5 block">
-              Data (vencimento / lançamento)
-            </label>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => handleDateChange(e.target.value)}
-              className="w-full min-w-0 max-w-full h-[44px] appearance-none bg-sand border border-pebble rounded-xl px-4 py-2.5 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
-            />
+          {/* Dates: Launch Date & Due Date separated */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0 w-full overflow-hidden">
+              <label className="text-[11px] font-medium text-stone mb-1.5 block">
+                Data de lançamento
+              </label>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => handleDateChange(e.target.value)}
+                required
+                className="w-full min-w-0 max-w-full h-[44px] appearance-none bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
+              />
+            </div>
+
+            <div className="min-w-0 w-full overflow-hidden">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[11px] font-medium text-stone block truncate">
+                  {type === 'income' ? 'Previsão de recebimento' : 'Data de vencimento'}
+                </label>
+                {dueDate && (
+                  <button
+                    type="button"
+                    onClick={() => handleDueDateChange('')}
+                    className="text-[10px] text-stone hover:text-bark underline shrink-0 ml-1"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => handleDueDateChange(e.target.value)}
+                className="w-full min-w-0 max-w-full h-[44px] appearance-none bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
+              />
+            </div>
           </div>
 
           {/* Switches & Status & Frequency */}
@@ -623,14 +680,19 @@ export default function TransactionModal({
 
             {type === 'expense' && (
               <>
-                <div className="flex items-center justify-between px-4 py-3">
-                  <span className="text-xs font-medium text-bark">Gasto fixo</span>
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <span className="text-xs font-medium text-bark block">Gasto fixo</span>
+                    <span className="text-[10px] text-stone block">
+                      Continua fixo nos próximos períodos
+                    </span>
+                  </div>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={isFixed}
-                    onClick={() => setIsFixed((prev) => !prev)}
-                    className={`w-11 h-6 rounded-full transition-colors relative ${
+                    onClick={handleToggleFixed}
+                    className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
                       isFixed ? 'bg-moss' : 'bg-pebble'
                     }`}
                   >

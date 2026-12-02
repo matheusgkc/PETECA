@@ -75,6 +75,7 @@ create table transactions (
   wallet_id uuid references wallets(id) on delete set null,
   merchant text,
   date date not null default current_date,
+  due_date date,
   time time default current_time,
   is_fixed boolean default false,
   is_recurring boolean default false,
@@ -164,6 +165,7 @@ insert into app_settings (user_id, tree_goal) values
 create index idx_wallets_user on wallets(user_id);
 create index idx_categories_user on categories(user_id);
 create index idx_transactions_user_date on transactions(user_id, date);
+create index idx_transactions_due_date on transactions(user_id, due_date);
 create index idx_transactions_type on transactions(type);
 create index idx_transactions_category on transactions(category_id);
 create index idx_transactions_wallet on transactions(wallet_id);

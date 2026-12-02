@@ -222,6 +222,7 @@ export async function GET(request: NextRequest) {
           : null,
       is_paid: t.is_paid !== false,
       payment_status: t.payment_status ?? null,
+      due_date: t.due_date ?? null,
     }));
 
     const projectedAll = projectRecurringForPeriod(
@@ -271,6 +272,7 @@ export async function POST(request: NextRequest) {
       installments: rawInstallments,
       installment_amount_mode,
       wallet_id,
+      due_date: rawDueDate,
       is_shared,
       is_paid,
       payment_status,
@@ -289,13 +291,18 @@ export async function POST(request: NextRequest) {
         : 1;
 
     const isRecurring =
-      totalInstallments > 1 ? false : Boolean(transactionData.is_recurring);
+      totalInstallments > 1
+        ? false
+        : Boolean(transactionData.is_recurring) ||
+          (isFixedNormalized && transactionData.is_recurring !== false);
     const interval = (transactionData.recurrence_interval || 'monthly') as
       | 'daily'
       | 'weekly'
       | 'monthly'
       | 'yearly';
     const txDate = transactionData.date || todayStr;
+    const cleanDueDate =
+      typeof rawDueDate === 'string' && rawDueDate.trim() ? rawDueDate.trim() : null;
     const baseAmount = Number(transactionData.amount);
     const cleanWalletId = typeof wallet_id === 'string' && wallet_id ? wallet_id : null;
     const isSharedFlag = transactionData.type === 'expense' && Boolean(is_shared);
@@ -305,12 +312,13 @@ export async function POST(request: NextRequest) {
       payment_status === 'upcoming'
         ? payment_status
         : null;
+    const statusRefDate = cleanDueDate || txDate;
     const baseIsPaid =
       explicitPaymentStatus !== null
         ? explicitPaymentStatus === 'paid'
         : typeof is_paid === 'boolean'
           ? is_paid
-          : txDate <= todayStr;
+          : statusRefDate <= todayStr;
 
     const installmentAmounts =
       totalInstallments > 1
@@ -323,11 +331,20 @@ export async function POST(request: NextRequest) {
     const partnerInstallmentGroupId =
       totalInstallments > 1 && isSharedFlag ? uuidv4() : null;
     const anchorDay = Number(txDate.split('-')[2]) || 1;
+    const dueAnchorDay = cleanDueDate
+      ? Number(cleanDueDate.split('-')[2]) || anchorDay
+      : anchorDay;
 
     const installmentDates: string[] = [txDate];
+    const installmentDueDates: (string | null)[] = [cleanDueDate];
     for (let i = 1; i < totalInstallments; i++) {
       installmentDates.push(
         calculateNextDate(installmentDates[i - 1], 'monthly', anchorDay)
+      );
+      installmentDueDates.push(
+        cleanDueDate && installmentDueDates[i - 1]
+          ? calculateNextDate(installmentDueDates[i - 1]!, 'monthly', dueAnchorDay)
+          : null
       );
     }
 
@@ -347,12 +364,14 @@ export async function POST(request: NextRequest) {
       const createdList: Transaction[] = [];
       for (let i = 0; i < totalInstallments; i++) {
         const d = installmentDates[i];
+        const dueD = installmentDueDates[i];
         const fullAmount = installmentAmounts[i];
         const [myShare, partnerShare] = isSharedFlag
           ? splitHalf(fullAmount)
           : [fullAmount, 0];
         const sharedGroupId = isSharedFlag ? uuidv4() : null;
-        const paidFlag = i === 0 ? baseIsPaid : d <= todayStr ? baseIsPaid : false;
+        const paidFlag =
+          i === 0 ? baseIsPaid : (dueD || d) <= todayStr ? baseIsPaid : false;
         const txTime = transactionData.time || new Date().toTimeString().split(' ')[0];
         const desc = transactionData.description || cleanMerchant || 'Sem descrição';
 
@@ -368,6 +387,7 @@ export async function POST(request: NextRequest) {
           wallet,
           merchant: cleanMerchant,
           date: d,
+          due_date: dueD,
           time: txTime,
           is_fixed: isFixedNormalized,
           is_recurring: isRecurring,
@@ -461,12 +481,14 @@ export async function POST(request: NextRequest) {
     const partnerRows: Record<string, unknown>[] = [];
 
     installmentDates.forEach((d, i) => {
+      const dueD = installmentDueDates[i];
       const fullAmount = installmentAmounts[i];
       const [myShare, partnerShare] = isSharedFlag
         ? splitHalf(fullAmount)
         : [fullAmount, 0];
       const sharedGroupId = isSharedFlag ? uuidv4() : null;
-      const paidFlag = i === 0 ? baseIsPaid : d <= todayStr ? baseIsPaid : false;
+      const paidFlag =
+        i === 0 ? baseIsPaid : (dueD || d) <= todayStr ? baseIsPaid : false;
       const desc = transactionData.description || cleanMerchant || 'Sem descrição';
 
       creatorRows.push({
@@ -477,6 +499,7 @@ export async function POST(request: NextRequest) {
         wallet_id: cleanWalletId,
         merchant: cleanMerchant || null,
         date: d,
+        due_date: dueD,
         time: transactionData.time || undefined,
         is_fixed: isFixedNormalized,
         is_recurring: isRecurring,
@@ -508,6 +531,7 @@ export async function POST(request: NextRequest) {
           wallet_id: null,
           merchant: cleanMerchant || null,
           date: d,
+          due_date: dueD,
           time: transactionData.time || undefined,
           is_fixed: isFixedNormalized,
           is_recurring: false,
@@ -532,13 +556,31 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    const { data: insertedRows, error } = await supabase
+    let { data: insertedRows, error } = await supabase
       .from('transactions')
       .insert(creatorRows)
       .select('*, category:categories(*)');
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error && error.message.toLowerCase().includes('due_date')) {
+      creatorRows.forEach((row) => {
+        delete row.due_date;
+      });
+      partnerRows.forEach((row) => {
+        delete row.due_date;
+      });
+      const retry = await supabase
+        .from('transactions')
+        .insert(creatorRows)
+        .select('*, category:categories(*)');
+      insertedRows = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !insertedRows) {
+      return NextResponse.json(
+        { error: error?.message || 'Erro ao inserir transação' },
+        { status: 500 }
+      );
     }
 
     if (partnerRows.length > 0) {
@@ -626,6 +668,9 @@ export async function PUT(request: NextRequest) {
     if ('wallet_id' in updates && !updates.wallet_id) {
       updates.wallet_id = null;
     }
+    if ('due_date' in updates && !updates.due_date) {
+      updates.due_date = null;
+    }
     if (!('needs_review' in updates)) {
       updates.needs_review = false;
     }
@@ -689,6 +734,7 @@ export async function PUT(request: NextRequest) {
         const partnerUpdates: Partial<Transaction> = {
           description: updates.description ?? prevTx.description,
           date: updates.date ?? prevTx.date,
+          due_date: 'due_date' in updates ? updates.due_date : prevTx.due_date ?? null,
           is_fixed: updates.is_fixed ?? prevTx.is_fixed,
           is_paid: 'is_paid' in updates ? Boolean(updates.is_paid) : prevTx.is_paid !== false,
           payment_status:
@@ -767,6 +813,19 @@ export async function PUT(request: NextRequest) {
       saveUserStores();
 
       if (updated.is_recurring && updated.recurrence_interval) {
+        if (updated.type === 'expense' && 'is_fixed' in updates) {
+          const lowerDesc = updated.description.trim().toLowerCase();
+          store.transactions.forEach((t) => {
+            if (
+              t.is_recurring &&
+              t.type === updated.type &&
+              t.description.trim().toLowerCase() === lowerDesc
+            ) {
+              t.is_fixed = updated.is_fixed;
+            }
+          });
+          saveUserStores();
+        }
         await registerRecurringTemplateForTransaction(user.id, {
           type: updated.type,
           amount: Number(updated.amount),
@@ -843,6 +902,7 @@ export async function PUT(request: NextRequest) {
         description: updates.description ?? prevTx.description,
         category_id: partnerCatId,
         date: updates.date ?? prevTx.date,
+        due_date: 'due_date' in updates ? updates.due_date : prevTx.due_date ?? null,
         is_fixed: updates.is_fixed ?? prevTx.is_fixed,
         is_paid: 'is_paid' in updates ? Boolean(updates.is_paid) : prevTx.is_paid !== false,
         payment_status:
@@ -859,13 +919,21 @@ export async function PUT(request: NextRequest) {
       };
 
       if (existingPartner?.id) {
-        await supabase
+        const { error: pErr } = await supabase
           .from('transactions')
           .update(partnerPayload)
           .eq('id', existingPartner.id)
           .eq('user_id', partnerId);
+        if (pErr && pErr.message.toLowerCase().includes('due_date')) {
+          delete partnerPayload.due_date;
+          await supabase
+            .from('transactions')
+            .update(partnerPayload)
+            .eq('id', existingPartner.id)
+            .eq('user_id', partnerId);
+        }
       } else {
-        await supabase.from('transactions').insert({
+        const insertPartner = {
           ...partnerPayload,
           user_id: partnerId,
           wallet_id: null,
@@ -873,7 +941,12 @@ export async function PUT(request: NextRequest) {
           time: prevTx.time,
           source: prevTx.source || 'manual',
           is_recurring: false,
-        });
+        };
+        const { error: pInsErr } = await supabase.from('transactions').insert(insertPartner);
+        if (pInsErr && pInsErr.message.toLowerCase().includes('due_date')) {
+          delete (insertPartner as Record<string, unknown>).due_date;
+          await supabase.from('transactions').insert(insertPartner);
+        }
       }
     } else if (prevTx.shared_group_id && !nextIsShared) {
       await supabase
@@ -889,7 +962,7 @@ export async function PUT(request: NextRequest) {
       creatorUpdates.shared_paid_by = null;
     }
 
-    const { data: transaction, error } = await supabase
+    let { data: transaction, error } = await supabase
       .from('transactions')
       .update(creatorUpdates)
       .eq('id', id)
@@ -897,8 +970,24 @@ export async function PUT(request: NextRequest) {
       .select('*, category:categories(*)')
       .single();
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error && error.message.toLowerCase().includes('due_date')) {
+      delete creatorUpdates.due_date;
+      const retry = await supabase
+        .from('transactions')
+        .update(creatorUpdates)
+        .eq('id', id)
+        .eq('user_id', user.id)
+        .select('*, category:categories(*)')
+        .single();
+      transaction = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !transaction) {
+      return NextResponse.json(
+        { error: error?.message || 'Erro ao atualizar transação' },
+        { status: 500 }
+      );
     }
 
     const merchantName = transaction.merchant || prevTx?.merchant;
@@ -928,6 +1017,15 @@ export async function PUT(request: NextRequest) {
     }
 
     if (transaction.is_recurring && transaction.recurrence_interval) {
+      if (transaction.type === 'expense' && 'is_fixed' in updates) {
+        await supabase
+          .from('transactions')
+          .update({ is_fixed: Boolean(transaction.is_fixed) })
+          .eq('user_id', user.id)
+          .eq('is_recurring', true)
+          .eq('type', transaction.type)
+          .ilike('description', transaction.description.trim());
+      }
       await registerRecurringTemplateForTransaction(user.id, {
         type: transaction.type,
         amount: Number(transaction.amount),

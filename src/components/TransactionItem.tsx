@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Smartphone, Repeat, Users, Check, Clock, AlertCircle } from 'lucide-react';
-import { formatCurrency, formatTime, getPaymentStatus } from '@/lib/utils';
+import { Smartphone, Repeat, Users, Check, Clock, AlertCircle, CalendarClock } from 'lucide-react';
+import { formatCurrency, formatDateShort, formatTime, getPaymentStatus } from '@/lib/utils';
 import type { PaymentStatus, Transaction } from '@/lib/types';
 import CategoryIcon from './CategoryIcon';
 
@@ -227,22 +227,27 @@ export default function TransactionItem({
             {isIncome ? '+' : '-'}
             {formatCurrency(transaction.amount, true)}
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {!isDisabledRec && transaction.due_date && transaction.due_date !== transaction.date && status !== 'paid' && (
+              <span className="text-[10px] text-stone tabular-nums">
+                {isIncome ? 'Prev.' : 'Venc.'} {formatDateShort(transaction.due_date).slice(0, 5)}
+              </span>
+            )}
             {!isDisabledRec && isIncome && status !== 'paid' && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-moss">
-                <span className="w-1.5 h-1.5 rounded-full bg-moss" />
+                <Clock size={11} strokeWidth={2} />
                 A receber
               </span>
             )}
             {!isDisabledRec && !isIncome && status === 'overdue' && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-clay">
-                <span className="w-1.5 h-1.5 rounded-full bg-clay" />
+                <AlertCircle size={11} strokeWidth={2} />
                 Vencida
               </span>
             )}
             {!isDisabledRec && !isIncome && status === 'upcoming' && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9A6B20]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359]" />
+                <CalendarClock size={11} strokeWidth={2} />
                 A vencer
               </span>
             )}

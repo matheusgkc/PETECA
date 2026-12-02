@@ -37,6 +37,7 @@ export interface Transaction {
   wallet?: Wallet;
   merchant: string | null;
   date: string;
+  due_date?: string | null;
   time: string | null;
   is_fixed: boolean;
   is_recurring: boolean;
@@ -111,6 +112,7 @@ export interface TransactionFormData {
   wallet_id?: string | null;
   merchant?: string;
   date: string;
+  due_date?: string | null;
   is_fixed: boolean;
   is_recurring: boolean;
   recurrence_interval?: string;

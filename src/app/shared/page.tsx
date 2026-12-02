@@ -9,6 +9,8 @@ import {
   Users,
   CheckCircle2,
   RotateCcw,
+  AlertTriangle,
+  CalendarClock,
 } from 'lucide-react';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
@@ -264,22 +266,24 @@ export default function SharedPage() {
             </div>
           </div>
 
-          {/* Cohesive Payment Status Pill Bar */}
-          <div className="bg-cream border border-pebble rounded-2xl p-1.5 grid grid-cols-3 gap-1">
+          {/* Cohesive Payment Status Strip */}
+          <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'paid' ? 'all' : 'paid'))}
-              className={`rounded-xl px-2.5 py-2 text-center transition-all ${
-                statusFilter === 'paid'
-                  ? 'bg-moss/15 text-moss'
-                  : 'hover:bg-sand/60 text-bark'
+              className={`px-3 py-3 text-center transition-colors ${
+                statusFilter === 'paid' ? 'bg-moss/10' : 'hover:bg-sand/40'
               }`}
             >
-              <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-moss" />
+              <p
+                className={`text-xs mb-0.5 inline-flex items-center justify-center gap-1 ${
+                  statusFilter === 'paid' ? 'text-moss font-medium' : 'text-stone'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-moss shrink-0" strokeWidth={2} />
                 <span>Pagos</span>
               </p>
-              <p className="value text-xs font-semibold tabular-nums truncate mt-0.5">
+              <p className="value text-moss font-semibold text-sm tabular-nums truncate">
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.paid.total, true)}
               </p>
             </button>
@@ -287,21 +291,19 @@ export default function SharedPage() {
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'overdue' ? 'all' : 'overdue'))}
-              className={`rounded-xl px-2.5 py-2 text-center transition-all ${
-                statusFilter === 'overdue'
-                  ? 'bg-clay/15 text-clay'
-                  : 'hover:bg-sand/60 text-bark'
+              className={`px-3 py-3 text-center transition-colors ${
+                statusFilter === 'overdue' ? 'bg-clay/10' : 'hover:bg-sand/40'
               }`}
             >
-              <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-clay" />
-                <span>Vencidos</span>
-              </p>
               <p
-                className={`value text-xs font-semibold tabular-nums truncate mt-0.5 ${
-                  statusSummary.overdue.total > 0 ? 'text-clay' : 'text-stone'
+                className={`text-xs mb-0.5 inline-flex items-center justify-center gap-1 ${
+                  statusFilter === 'overdue' ? 'text-clay font-medium' : 'text-stone'
                 }`}
               >
+                <AlertTriangle className="w-3.5 h-3.5 text-clay shrink-0" strokeWidth={2} />
+                <span>Vencidos</span>
+              </p>
+              <p className="value text-clay font-semibold text-sm tabular-nums truncate">
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.overdue.total, true)}
               </p>
             </button>
@@ -309,17 +311,19 @@ export default function SharedPage() {
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'upcoming' ? 'all' : 'upcoming'))}
-              className={`rounded-xl px-2.5 py-2 text-center transition-all ${
-                statusFilter === 'upcoming'
-                  ? 'bg-[#D4A359]/20 text-[#8B5E18]'
-                  : 'hover:bg-sand/60 text-bark'
+              className={`px-3 py-3 text-center transition-colors ${
+                statusFilter === 'upcoming' ? 'bg-[#D4A359]/15' : 'hover:bg-sand/40'
               }`}
             >
-              <p className="text-[11px] font-medium inline-flex items-center justify-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359]" />
+              <p
+                className={`text-xs mb-0.5 inline-flex items-center justify-center gap-1 ${
+                  statusFilter === 'upcoming' ? 'text-[#8B5E18] font-medium' : 'text-stone'
+                }`}
+              >
+                <CalendarClock className="w-3.5 h-3.5 text-[#9A6B20] shrink-0" strokeWidth={2} />
                 <span>A vencer</span>
               </p>
-              <p className="value text-xs font-semibold tabular-nums truncate mt-0.5">
+              <p className="value text-[#9A6B20] font-semibold text-sm tabular-nums truncate">
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.upcoming.total, true)}
               </p>
             </button>
