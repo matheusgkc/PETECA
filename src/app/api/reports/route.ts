@@ -5,6 +5,7 @@ import { getUserStore } from '@/lib/mock-data';
 import {
   syncAndMaterializeRecurring,
   projectRecurringForPeriod,
+  markDisabledRecurringTransactions,
 } from '@/lib/recurring';
 import type { Category, CategorySummary, Transaction } from '@/lib/types';
 
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
       const realPrev = store.transactions.filter(
         (t) => t.date >= prevRange.startDate && t.date <= prevRange.endDate
       );
-      currentTransactions = [
+      currentTransactions = markDisabledRecurringTransactions(activeTemplates, [
         ...realCurrent,
         ...projectRecurringForPeriod(
           activeTemplates,
@@ -73,8 +74,8 @@ export async function GET(request: NextRequest) {
           currentRange.startDate,
           currentRange.endDate
         ),
-      ];
-      prevTransactions = [
+      ]).filter((t) => !t.is_disabled_recurring);
+      prevTransactions = markDisabledRecurringTransactions(activeTemplates, [
         ...realPrev,
         ...projectRecurringForPeriod(
           activeTemplates,
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
           prevRange.startDate,
           prevRange.endDate
         ),
-      ];
+      ]).filter((t) => !t.is_disabled_recurring);
     } else {
       const supabase = createServerClient();
       const [currentRes, prevRes, catsRes] = await Promise.all([
@@ -136,7 +137,7 @@ export async function GET(request: NextRequest) {
         amount: Number(t.amount),
       }));
 
-      currentTransactions = [
+      currentTransactions = markDisabledRecurringTransactions(activeTemplates, [
         ...realCurrent,
         ...projectRecurringForPeriod(
           activeTemplates,
@@ -144,8 +145,8 @@ export async function GET(request: NextRequest) {
           currentRange.startDate,
           currentRange.endDate
         ),
-      ];
-      prevTransactions = [
+      ]).filter((t) => !t.is_disabled_recurring);
+      prevTransactions = markDisabledRecurringTransactions(activeTemplates, [
         ...realPrev,
         ...projectRecurringForPeriod(
           activeTemplates,
@@ -153,7 +154,7 @@ export async function GET(request: NextRequest) {
           prevRange.startDate,
           prevRange.endDate
         ),
-      ];
+      ]).filter((t) => !t.is_disabled_recurring);
     }
 
     const totalIncome = currentTransactions

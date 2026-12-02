@@ -186,7 +186,7 @@ async function runSyncAndMaterializeRecurring(
       saveUserStores();
     }
 
-    return store.recurringTemplates.filter((t) => t.is_active);
+    return store.recurringTemplates;
   }
 
   const supabase = createServerClient();
@@ -332,11 +332,44 @@ async function runSyncAndMaterializeRecurring(
     }
   }
 
-  return templates.filter((t) => t.is_active);
+  return templates;
 }
 
+export function markDisabledRecurringTransactions(
+  allTemplates: RecurringTemplate[],
+  transactions: Transaction[]
+): Transaction[] {
+  const today = getBrazilTodayDate();
+  const activeKeys = new Set(
+    allTemplates
+      .filter((t) => t.is_active)
+      .map((t) => normalizeKey(t.description, t.type, t.recurrence_interval))
+  );
+  const disabledKeys = new Set(
+    allTemplates
+      .filter((t) => !t.is_active)
+      .map((t) => normalizeKey(t.description, t.type, t.recurrence_interval))
+  );
+
+  return transactions.map((tx) => {
+    if (tx.is_disabled_recurring) return tx;
+    if (!tx.is_recurring) return tx;
+    const key = normalizeKey(tx.description, tx.type, tx.recurrence_interval);
+    const isDisabled = !activeKeys.has(key) && disabledKeys.has(key);
+    if (isDisabled && (tx.id.startsWith('projected:') || tx.date > today || tx.is_paid === false)) {
+      return { ...tx, is_disabled_recurring: true };
+    }
+    return tx;
+  });
+}
+
+/**
+ * Generates virtual future recurring transactions within [startDate, endDate]
+ * for dates strictly after today. Disabled recurring templates are still included
+ * with `is_disabled_recurring: true` so they remain visible without counting in totals.
+ */
 export function projectRecurringForPeriod(
-  activeTemplates: RecurringTemplate[],
+  allTemplates: RecurringTemplate[],
   existingTransactions: Transaction[],
   startDate?: string | null,
   endDate?: string | null
@@ -351,8 +384,7 @@ export function projectRecurringForPeriod(
   );
   const projected: Transaction[] = [];
 
-  for (const tpl of activeTemplates) {
-    if (!tpl.is_active) continue;
+  for (const tpl of allTemplates) {
     let cursor = tpl.next_date;
     let guard = 0;
 
@@ -384,10 +416,13 @@ export function projectRecurringForPeriod(
             time: '08:00:00',
             is_fixed: tpl.type === 'expense',
             is_recurring: true,
+            is_disabled_recurring: !tpl.is_active,
             recurrence_interval: tpl.recurrence_interval,
             recurrence_day: tpl.recurrence_day,
+            is_paid: false,
+            payment_status: 'upcoming',
             source: 'recurring',
-            notes: 'Lançamento recorrente previsto',
+            notes: tpl.is_active ? 'Lançamento recorrente previsto' : 'Recorrência desativada',
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           });

@@ -8,10 +8,6 @@ import {
   SlidersHorizontal,
   Download,
   Upload,
-  Check,
-  AlertCircle,
-  Clock,
-  ArrowUpDown,
 } from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import TransactionList from '@/components/TransactionList';
@@ -32,7 +28,7 @@ import { downloadTransactionsCsv } from '@/lib/csv';
 
 type FilterTab = 'all' | 'income' | 'expense' | 'apple_pay';
 type NatureFilter = 'all' | 'fixed' | 'variable' | 'installment' | 'recurring';
-type SortOption = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
+type SortOption = 'insertion' | 'amount_desc' | 'amount_asc';
 
 export default function TransactionsPage() {
   const [period, setPeriod] = useState<PeriodFilter>({
@@ -50,7 +46,7 @@ export default function TransactionsPage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState('all');
   const [selectedWalletId, setSelectedWalletId] = useState('all');
   const [natureFilter, setNatureFilter] = useState<NatureFilter>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('date_desc');
+  const [sortBy, setSortBy] = useState<SortOption>('insertion');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -167,6 +163,7 @@ export default function TransactionsPage() {
       upcoming: { count: 0, total: 0 },
     };
     for (const t of baseFiltered) {
+      if (t.is_disabled_recurring) continue;
       const st = getPaymentStatus(t, todayStr);
       acc[st].count += 1;
       acc[st].total += t.amount;
@@ -177,38 +174,32 @@ export default function TransactionsPage() {
   const filteredTransactions = useMemo(() => {
     let list = baseFiltered;
     if (statusFilter !== 'all') {
-      list = list.filter((t) => getPaymentStatus(t, todayStr) === statusFilter);
+      list = list.filter(
+        (t) => !t.is_disabled_recurring && getPaymentStatus(t, todayStr) === statusFilter
+      );
     }
 
-    if (sortBy === 'date_asc') {
-      return [...list].sort((a, b) => {
-        if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-        return (a.time || '').localeCompare(b.time || '');
-      });
-    }
     if (sortBy === 'amount_desc') {
       return [...list].sort((a, b) => b.amount - a.amount);
     }
     if (sortBy === 'amount_asc') {
       return [...list].sort((a, b) => a.amount - b.amount);
     }
-    return [...list].sort((a, b) => {
-      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-      return (b.time || '').localeCompare(a.time || '');
-    });
+    return list;
   }, [baseFiltered, statusFilter, sortBy, todayStr]);
 
   const activeAdvancedCount =
     (selectedCategoryId !== 'all' ? 1 : 0) +
     (selectedWalletId !== 'all' ? 1 : 0) +
     (natureFilter !== 'all' ? 1 : 0) +
-    (sortBy !== 'date_desc' ? 1 : 0);
+    (sortBy !== 'insertion' ? 1 : 0);
 
   const summary = useMemo(() => {
-    const income = filteredTransactions
+    const countable = filteredTransactions.filter((t) => !t.is_disabled_recurring);
+    const income = countable
       .filter((t) => t.type === 'income')
       .reduce((sum, t) => sum + t.amount, 0);
-    const expense = filteredTransactions
+    const expense = countable
       .filter((t) => t.type === 'expense')
       .reduce((sum, t) => sum + t.amount, 0);
     return { income, expense, balance: income - expense };
@@ -231,7 +222,7 @@ export default function TransactionsPage() {
     fetchTransactions();
   };
 
-  const handleTogglePaid = async (tx: Transaction) => {
+  const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
     if (tx.id.startsWith('projected:')) {
       await fetch('/api/transactions', {
         method: 'POST',
@@ -245,7 +236,8 @@ export default function TransactionsPage() {
           date: tx.date,
           is_fixed: tx.is_fixed,
           is_recurring: false,
-          is_paid: true,
+          is_paid: nextStatus === 'paid',
+          payment_status: nextStatus,
           source: 'recurring',
           notes: tx.notes,
         }),
@@ -254,11 +246,14 @@ export default function TransactionsPage() {
       return;
     }
 
-    const nextPaid = !(tx.is_paid !== false);
     await fetch('/api/transactions', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: tx.id, is_paid: nextPaid }),
+      body: JSON.stringify({
+        id: tx.id,
+        is_paid: nextStatus === 'paid',
+        payment_status: nextStatus,
+      }),
     });
     fetchTransactions();
   };
@@ -336,25 +331,22 @@ export default function TransactionsPage() {
         </div>
       </div>
 
-      {/* Payment Status Filter Cards */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* Cohesive Payment Status Strip */}
+      <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
         <button
           type="button"
           onClick={() => setStatusFilter((s) => (s === 'paid' ? 'all' : 'paid'))}
-          className={`rounded-xl p-2.5 border text-left transition-colors ${
+          className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
             statusFilter === 'paid'
-              ? 'bg-moss text-white border-moss'
-              : 'bg-cream border-pebble text-bark hover:bg-sand/40'
+              ? 'bg-sand/70 border-moss'
+              : 'border-transparent hover:bg-sand/30'
           }`}
         >
-          <div className="flex items-center justify-between text-[11px] mb-0.5">
-            <span className="inline-flex items-center gap-1 font-medium">
-              <Check size={11} strokeWidth={2.3} />
-              Pagos
-            </span>
-            <span className="tabular-nums opacity-80">{statusSummary.paid.count}</span>
-          </div>
-          <p className="value text-xs font-semibold tabular-nums truncate">
+          <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-moss" />
+            <span>Pagos ({statusSummary.paid.count})</span>
+          </p>
+          <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
             {formatCurrency(statusSummary.paid.total, true)}
           </p>
         </button>
@@ -362,22 +354,21 @@ export default function TransactionsPage() {
         <button
           type="button"
           onClick={() => setStatusFilter((s) => (s === 'overdue' ? 'all' : 'overdue'))}
-          className={`rounded-xl p-2.5 border text-left transition-colors ${
+          className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
             statusFilter === 'overdue'
-              ? 'bg-clay text-white border-clay'
-              : statusSummary.overdue.count > 0
-                ? 'bg-clay/10 border-clay/35 text-clay'
-                : 'bg-cream border-pebble text-stone'
+              ? 'bg-sand/70 border-clay'
+              : 'border-transparent hover:bg-sand/30'
           }`}
         >
-          <div className="flex items-center justify-between text-[11px] mb-0.5">
-            <span className="inline-flex items-center gap-1 font-medium">
-              <AlertCircle size={11} strokeWidth={2.2} />
-              Vencidos
-            </span>
-            <span className="tabular-nums opacity-80">{statusSummary.overdue.count}</span>
-          </div>
-          <p className="value text-xs font-semibold tabular-nums truncate">
+          <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-clay" />
+            <span>Vencidos ({statusSummary.overdue.count})</span>
+          </p>
+          <p
+            className={`value text-xs font-semibold tabular-nums truncate mt-0.5 ${
+              statusSummary.overdue.count > 0 ? 'text-clay' : 'text-stone'
+            }`}
+          >
             {formatCurrency(statusSummary.overdue.total, true)}
           </p>
         </button>
@@ -385,20 +376,17 @@ export default function TransactionsPage() {
         <button
           type="button"
           onClick={() => setStatusFilter((s) => (s === 'upcoming' ? 'all' : 'upcoming'))}
-          className={`rounded-xl p-2.5 border text-left transition-colors ${
+          className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
             statusFilter === 'upcoming'
-              ? 'bg-bark text-cream border-bark'
-              : 'bg-cream border-pebble text-bark hover:bg-sand/40'
+              ? 'bg-sand/70 border-[#D4A359]'
+              : 'border-transparent hover:bg-sand/30'
           }`}
         >
-          <div className="flex items-center justify-between text-[11px] mb-0.5">
-            <span className="inline-flex items-center gap-1 font-medium">
-              <Clock size={11} strokeWidth={2} />
-              A vencer
-            </span>
-            <span className="tabular-nums opacity-80">{statusSummary.upcoming.count}</span>
-          </div>
-          <p className="value text-xs font-semibold tabular-nums truncate">
+          <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359]" />
+            <span>A vencer ({statusSummary.upcoming.count})</span>
+          </p>
+          <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
             {formatCurrency(statusSummary.upcoming.total, true)}
           </p>
         </button>
@@ -422,7 +410,7 @@ export default function TransactionsPage() {
         ))}
       </div>
 
-      {/* Search Bar + Day Order Toggle + Filter Button */}
+      {/* Search Bar + Filter Button */}
       <div className="flex gap-2">
         <div className="bg-cream border border-pebble rounded-xl px-4 py-2.5 flex items-center gap-3 flex-1 min-w-0">
           <Search className="w-4 h-4 text-stone shrink-0" strokeWidth={1.8} />
@@ -434,17 +422,6 @@ export default function TransactionsPage() {
             className="bg-transparent text-bark placeholder:text-stone text-base sm:text-sm outline-none flex-1 min-w-0"
           />
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            setSortBy((s) => (s === 'date_asc' ? 'date_desc' : 'date_asc'))
-          }
-          className="px-3 rounded-xl border bg-cream border-pebble text-stone hover:text-bark flex items-center gap-1 text-xs font-medium shrink-0"
-          title="Alternar ordem dos dias"
-        >
-          <ArrowUpDown size={14} strokeWidth={1.8} />
-          <span>{sortBy === 'date_asc' ? '1 → 31' : '31 → 1'}</span>
-        </button>
         <button
           type="button"
           onClick={() => setShowFilters((v) => !v)}
@@ -528,8 +505,7 @@ export default function TransactionsPage() {
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
                 className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark"
               >
-                <option value="date_desc">Mais recentes (31 → 1)</option>
-                <option value="date_asc">Cronológico (1 → 31)</option>
+                <option value="insertion">Ordem de lançamento</option>
                 <option value="amount_desc">Maior valor</option>
                 <option value="amount_asc">Menor valor</option>
               </select>
@@ -543,7 +519,7 @@ export default function TransactionsPage() {
                 setSelectedCategoryId('all');
                 setSelectedWalletId('all');
                 setNatureFilter('all');
-                setSortBy('date_desc');
+                setSortBy('insertion');
                 setStatusFilter('all');
               }}
               className="text-xs font-medium text-clay hover:underline"
@@ -552,6 +528,13 @@ export default function TransactionsPage() {
             </button>
           )}
         </div>
+      )}
+
+      {/* Subtle Hold Hint */}
+      {!loading && filteredTransactions.length > 0 && (
+        <p className="text-[11px] text-stone px-1">
+          Segure o clique (ou clique com botão direito) em uma compra para definir como Pago, A vencer ou Vencida.
+        </p>
       )}
 
       {/* Transaction List */}
@@ -586,9 +569,9 @@ export default function TransactionsPage() {
           sortOrder={
             sortBy === 'amount_desc' || sortBy === 'amount_asc'
               ? 'flat'
-              : sortBy
+              : 'insertion'
           }
-          onTogglePaid={handleTogglePaid}
+          onChangeStatus={handleChangeStatus}
           onTransactionClick={(tx) => {
             setSelectedTransaction(tx);
             setTransactionType(tx.type);

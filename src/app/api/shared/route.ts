@@ -49,6 +49,7 @@ function collapseSharedPairs(rawList: Transaction[]): Transaction[] {
     const totalFromSum = pair.reduce((s, p) => s + Number(p.amount), 0);
     const fullTotal = totalFromField > 0 ? totalFromField : totalFromSum;
     const isPaid = pair.every((p) => p.is_paid !== false);
+    const explicitStatus = primary.payment_status ?? pair.find((p) => p.payment_status)?.payment_status ?? null;
 
     collapsed.push({
       ...primary,
@@ -56,6 +57,7 @@ function collapseSharedPairs(rawList: Transaction[]): Transaction[] {
       shared_total_amount: Math.round(fullTotal * 100) / 100,
       shared_paid_by: paidBy,
       is_paid: isPaid,
+      payment_status: explicitStatus,
     });
   }
 
@@ -358,7 +360,13 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json();
-    const isPaid = Boolean(body?.is_paid);
+    const rawStatus =
+      body?.payment_status === 'paid' ||
+      body?.payment_status === 'overdue' ||
+      body?.payment_status === 'upcoming'
+        ? body.payment_status
+        : null;
+    const isPaid = rawStatus ? rawStatus === 'paid' : Boolean(body?.is_paid);
     const sharedGroupId =
       typeof body?.shared_group_id === 'string' && body.shared_group_id
         ? body.shared_group_id
@@ -378,18 +386,23 @@ export async function PATCH(request: NextRequest) {
             (id && tx.id === id)
           ) {
             tx.is_paid = isPaid;
+            tx.payment_status = rawStatus;
             tx.updated_at = new Date().toISOString();
           }
         }
       }
       saveUserStores();
-      return NextResponse.json({ success: true, is_paid: isPaid });
+      return NextResponse.json({ success: true, is_paid: isPaid, payment_status: rawStatus });
     }
 
     const supabase = createServerClient();
     const query = supabase
       .from('transactions')
-      .update({ is_paid: isPaid, updated_at: new Date().toISOString() });
+      .update({
+        is_paid: isPaid,
+        payment_status: rawStatus,
+        updated_at: new Date().toISOString(),
+      });
 
     const { error } = sharedGroupId
       ? await query.eq('shared_group_id', sharedGroupId)
@@ -399,7 +412,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, is_paid: isPaid });
+    return NextResponse.json({ success: true, is_paid: isPaid, payment_status: rawStatus });
   } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

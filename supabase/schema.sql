@@ -89,6 +89,7 @@ create table transactions (
   shared_group_id uuid,
   shared_total_amount decimal(12,2),
   is_paid boolean not null default true,
+  payment_status text check (payment_status in ('paid', 'overdue', 'upcoming')),
   needs_review boolean not null default false,
   source text default 'manual' check (source in ('manual', 'apple_pay', 'recurring', 'import')),
   notes text,

@@ -66,6 +66,7 @@ export default function SettingsPage() {
   const [walletClosingDay, setWalletClosingDay] = useState('10');
   const [walletDueDay, setWalletDueDay] = useState('17');
   const [confirmDeleteWalletId, setConfirmDeleteWalletId] = useState<string | null>(null);
+  const [walletErrorMsg, setWalletErrorMsg] = useState<string | null>(null);
 
   // Categories
   const [categories, setCategories] = useState<Category[]>([]);
@@ -261,12 +262,25 @@ export default function SettingsPage() {
   };
 
   const handleToggleWallet = async (wallet: Wallet) => {
+    setWalletErrorMsg(null);
     const nextActive = wallet.is_active === false;
-    await fetch(`/api/wallets/${wallet.id}`, {
+    setWallets((prev) =>
+      prev.map((w) => (w.id === wallet.id ? { ...w, is_active: nextActive } : w))
+    );
+    const res = await fetch(`/api/wallets/${wallet.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ is_active: nextActive }),
     });
+    if (!res.ok) {
+      setWallets((prev) =>
+        prev.map((w) => (w.id === wallet.id ? { ...w, is_active: !nextActive } : w))
+      );
+      setWalletErrorMsg(
+        'Não foi possível salvar. Rode o script supabase/migration_v3.sql no Supabase.'
+      );
+      return;
+    }
     fetchWallets();
   };
 
@@ -594,6 +608,12 @@ export default function SettingsPage() {
             <span>Nova</span>
           </button>
         </div>
+
+        {walletErrorMsg && (
+          <p className="text-xs text-clay bg-clay/10 border border-clay/30 rounded-xl px-3.5 py-2.5">
+            {walletErrorMsg}
+          </p>
+        )}
 
         {showWalletForm && (
           <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
@@ -1048,21 +1068,43 @@ export default function SettingsPage() {
           </div>
         ) : (
           <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden">
-            {templates.map((tpl) => (
-              <div key={tpl.id} className="px-4 py-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: tpl.category?.color || '#9C8B7A' }}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-bark truncate">{tpl.description}</p>
-                      <p className="text-[11px] text-stone tabular-nums">
-                        {formatCurrency(tpl.amount, true)} • {intervalLabels[tpl.recurrence_interval]}
-                      </p>
+            {templates.map((tpl) => {
+              const paused = !tpl.is_active;
+              return (
+                <div
+                  key={tpl.id}
+                  className={`px-4 py-3 space-y-2.5 transition-colors ${
+                    paused ? 'bg-sand/55 opacity-65' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-3 h-3 rounded-full shrink-0 ${paused ? 'grayscale' : ''}`}
+                        style={{ backgroundColor: tpl.category?.color || '#9C8B7A' }}
+                      />
+                      <div className="min-w-0">
+                        <p
+                          className={`text-sm font-medium truncate ${
+                            paused ? 'text-stone line-through' : 'text-bark'
+                          }`}
+                        >
+                          {tpl.description}
+                        </p>
+                        <p
+                          className={`text-[11px] text-stone tabular-nums ${
+                            paused ? 'line-through' : ''
+                          }`}
+                        >
+                          {formatCurrency(tpl.amount, true)} • {intervalLabels[tpl.recurrence_interval]}
+                        </p>
+                        {paused && (
+                          <p className="text-[11px] text-stone italic">
+                            Pausado • não entra nas contas
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
@@ -1127,8 +1169,9 @@ export default function SettingsPage() {
                     </div>
                   </div>
                 )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

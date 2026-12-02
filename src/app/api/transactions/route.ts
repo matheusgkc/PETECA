@@ -8,6 +8,7 @@ import {
   getBrazilTodayDate,
   syncAndMaterializeRecurring,
   projectRecurringForPeriod,
+  markDisabledRecurringTransactions,
   registerRecurringTemplateForTransaction,
   deactivateMatchingRecurringTemplate,
   deleteRecurringSeries,
@@ -151,19 +152,28 @@ export async function GET(request: NextRequest) {
         startDate,
         endDate
       );
-      const combined = applyFilters(
-        attachWallets([...store.transactions, ...projected], store.wallets)
+      const combined = markDisabledRecurringTransactions(
+        activeTemplates,
+        applyFilters(
+          attachWallets([...store.transactions, ...projected], store.wallets)
+        )
       );
 
       combined.sort((a, b) => {
-        if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-        return (b.time || '').localeCompare(a.time || '');
+        const aProj = a.id.startsWith('projected:');
+        const bProj = b.id.startsWith('projected:');
+        if (aProj !== bProj) return aProj ? 1 : -1;
+        if (aProj && bProj) {
+          return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+        }
+        return (a.created_at || '').localeCompare(b.created_at || '');
       });
 
-      const totalIncome = combined
+      const countable = combined.filter((t) => !t.is_disabled_recurring);
+      const totalIncome = countable
         .filter((t) => t.type === 'income')
         .reduce((sum, t) => sum + Number(t.amount), 0);
-      const totalExpense = combined
+      const totalExpense = countable
         .filter((t) => t.type === 'expense')
         .reduce((sum, t) => sum + Number(t.amount), 0);
       const balance = totalIncome - totalExpense;
@@ -179,8 +189,7 @@ export async function GET(request: NextRequest) {
       .from('transactions')
       .select('*, category:categories(*)')
       .eq('user_id', user.id)
-      .order('date', { ascending: false })
-      .order('time', { ascending: false });
+      .order('created_at', { ascending: true });
 
     if (startDate) query = query.gte('date', startDate);
     if (endDate) query = query.lte('date', endDate);
@@ -212,6 +221,7 @@ export async function GET(request: NextRequest) {
           ? Number(t.shared_total_amount)
           : null,
       is_paid: t.is_paid !== false,
+      payment_status: t.payment_status ?? null,
     }));
 
     const projectedAll = projectRecurringForPeriod(
@@ -220,20 +230,20 @@ export async function GET(request: NextRequest) {
       startDate,
       endDate
     );
-    const projectedFiltered = applyFilters(projectedAll);
-    const transactions = attachWallets(
-      [...realTransactions, ...projectedFiltered],
-      wallets
-    ).sort((a, b) => {
-      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-      return (b.time || '').localeCompare(a.time || '');
-    });
+    const projectedFiltered = applyFilters(projectedAll).sort((a, b) =>
+      a.date < b.date ? -1 : a.date > b.date ? 1 : 0
+    );
+    const transactions = markDisabledRecurringTransactions(
+      activeTemplates,
+      attachWallets([...realTransactions, ...projectedFiltered], wallets)
+    );
 
-    const totalIncome = transactions
+    const countable = transactions.filter((t) => !t.is_disabled_recurring);
+    const totalIncome = countable
       .filter((t) => t.type === 'income')
       .reduce((sum, t) => sum + t.amount, 0);
 
-    const totalExpense = transactions
+    const totalExpense = countable
       .filter((t) => t.type === 'expense')
       .reduce((sum, t) => sum + t.amount, 0);
 
@@ -263,6 +273,7 @@ export async function POST(request: NextRequest) {
       wallet_id,
       is_shared,
       is_paid,
+      payment_status,
       needs_review,
       ...transactionData
     } = body;
@@ -288,8 +299,18 @@ export async function POST(request: NextRequest) {
     const baseAmount = Number(transactionData.amount);
     const cleanWalletId = typeof wallet_id === 'string' && wallet_id ? wallet_id : null;
     const isSharedFlag = transactionData.type === 'expense' && Boolean(is_shared);
+    const explicitPaymentStatus =
+      payment_status === 'paid' ||
+      payment_status === 'overdue' ||
+      payment_status === 'upcoming'
+        ? payment_status
+        : null;
     const baseIsPaid =
-      typeof is_paid === 'boolean' ? is_paid : txDate <= todayStr;
+      explicitPaymentStatus !== null
+        ? explicitPaymentStatus === 'paid'
+        : typeof is_paid === 'boolean'
+          ? is_paid
+          : txDate <= todayStr;
 
     const installmentAmounts =
       totalInstallments > 1
@@ -361,6 +382,12 @@ export async function POST(request: NextRequest) {
           shared_group_id: sharedGroupId,
           shared_total_amount: isSharedFlag ? fullAmount : null,
           is_paid: paidFlag,
+          payment_status:
+            i === 0
+              ? explicitPaymentStatus
+              : paidFlag
+                ? 'paid'
+                : 'upcoming',
           needs_review: Boolean(needs_review),
           source: transactionData.source || 'manual',
           notes: transactionData.notes || null,
@@ -464,6 +491,8 @@ export async function POST(request: NextRequest) {
         shared_group_id: sharedGroupId,
         shared_total_amount: isSharedFlag ? fullAmount : null,
         is_paid: paidFlag,
+        payment_status:
+          i === 0 ? explicitPaymentStatus : paidFlag ? 'paid' : 'upcoming',
         needs_review: Boolean(needs_review),
         source: transactionData.source || 'manual',
         notes: transactionData.notes || null,
@@ -493,6 +522,8 @@ export async function POST(request: NextRequest) {
           shared_group_id: sharedGroupId,
           shared_total_amount: fullAmount,
           is_paid: paidFlag,
+          payment_status:
+            i === 0 ? explicitPaymentStatus : paidFlag ? 'paid' : 'upcoming',
           needs_review: false,
           source: transactionData.source || 'manual',
           notes: transactionData.notes || null,
@@ -660,6 +691,10 @@ export async function PUT(request: NextRequest) {
           date: updates.date ?? prevTx.date,
           is_fixed: updates.is_fixed ?? prevTx.is_fixed,
           is_paid: 'is_paid' in updates ? Boolean(updates.is_paid) : prevTx.is_paid !== false,
+          payment_status:
+            'payment_status' in updates
+              ? updates.payment_status
+              : prevTx.payment_status ?? null,
           notes: 'notes' in updates ? updates.notes : prevTx.notes,
           amount: partnerShare,
           shared_total_amount: incomingAmount,
@@ -810,6 +845,10 @@ export async function PUT(request: NextRequest) {
         date: updates.date ?? prevTx.date,
         is_fixed: updates.is_fixed ?? prevTx.is_fixed,
         is_paid: 'is_paid' in updates ? Boolean(updates.is_paid) : prevTx.is_paid !== false,
+        payment_status:
+          'payment_status' in updates
+            ? updates.payment_status
+            : prevTx.payment_status ?? null,
         notes: 'notes' in updates ? updates.notes : prevTx.notes,
         is_shared: true,
         shared_paid_by: sharedPaidBy,

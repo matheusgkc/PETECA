@@ -51,6 +51,8 @@ export interface Transaction {
   shared_group_id?: string | null;
   shared_total_amount?: number | null;
   is_paid?: boolean;
+  payment_status?: PaymentStatus | null;
+  is_disabled_recurring?: boolean;
   needs_review?: boolean;
   source: 'manual' | 'apple_pay' | 'recurring' | 'import';
   notes: string | null;
@@ -116,6 +118,7 @@ export interface TransactionFormData {
   installment_amount_mode?: 'per_installment' | 'total';
   is_shared?: boolean;
   is_paid?: boolean;
+  payment_status?: PaymentStatus | null;
   needs_review?: boolean;
   notes?: string;
 }

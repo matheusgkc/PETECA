@@ -52,8 +52,10 @@ export default function CalendarPage() {
       if (!map[t.date]) {
         map[t.date] = { date: t.date, income: 0, expense: 0, transactions: [] };
       }
-      if (t.type === 'income') map[t.date].income += t.amount;
-      else map[t.date].expense += t.amount;
+      if (!t.is_disabled_recurring) {
+        if (t.type === 'income') map[t.date].income += t.amount;
+        else map[t.date].expense += t.amount;
+      }
       map[t.date].transactions.push(t);
     });
     return Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
@@ -64,10 +66,11 @@ export default function CalendarPage() {
   }, [transactions, selectedDate]);
 
   const monthTotals = useMemo(() => {
-    const income = transactions
+    const countable = transactions.filter((t) => !t.is_disabled_recurring);
+    const income = countable
       .filter((t) => t.type === 'income')
       .reduce((sum, t) => sum + t.amount, 0);
-    const expense = transactions
+    const expense = countable
       .filter((t) => t.type === 'expense')
       .reduce((sum, t) => sum + t.amount, 0);
     return { income, expense, balance: income - expense };
@@ -82,10 +85,10 @@ export default function CalendarPage() {
   }, [daySummaries]);
 
   const dayIncome = selectedDayTransactions
-    .filter((t) => t.type === 'income')
+    .filter((t) => !t.is_disabled_recurring && t.type === 'income')
     .reduce((s, t) => s + t.amount, 0);
   const dayExpense = selectedDayTransactions
-    .filter((t) => t.type === 'expense')
+    .filter((t) => !t.is_disabled_recurring && t.type === 'expense')
     .reduce((s, t) => s + t.amount, 0);
 
   return (

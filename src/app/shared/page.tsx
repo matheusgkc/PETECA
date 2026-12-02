@@ -9,9 +9,6 @@ import {
   Users,
   CheckCircle2,
   RotateCcw,
-  Check,
-  AlertCircle,
-  Clock,
 } from 'lucide-react';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
@@ -109,15 +106,15 @@ export default function SharedPage() {
     }
   };
 
-  const handleTogglePaid = async (tx: Transaction) => {
-    const nextPaid = !(tx.is_paid !== false);
+  const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
     await fetch('/api/shared', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: tx.id,
         shared_group_id: tx.shared_group_id || null,
-        is_paid: nextPaid,
+        is_paid: nextStatus === 'paid',
+        payment_status: nextStatus,
       }),
     });
     fetchShared();
@@ -267,25 +264,22 @@ export default function SharedPage() {
             </div>
           </div>
 
-          {/* Payment Status Strip */}
-          <div className="grid grid-cols-3 gap-2">
+          {/* Cohesive Payment Status Strip */}
+          <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'paid' ? 'all' : 'paid'))}
-              className={`rounded-xl p-2.5 border text-left transition-colors ${
+              className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
                 statusFilter === 'paid'
-                  ? 'bg-moss text-white border-moss'
-                  : 'bg-cream border-pebble text-bark hover:bg-sand/40'
+                  ? 'bg-sand/70 border-moss'
+                  : 'border-transparent hover:bg-sand/30'
               }`}
             >
-              <div className="flex items-center justify-between text-[11px] mb-0.5">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <Check size={11} strokeWidth={2.3} />
-                  Pagos
-                </span>
-                <span className="tabular-nums opacity-80">{statusSummary.paid.count}</span>
-              </div>
-              <p className="value text-xs font-semibold tabular-nums truncate">
+              <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-moss" />
+                <span>Pagos ({statusSummary.paid.count})</span>
+              </p>
+              <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.paid.total, true)}
               </p>
             </button>
@@ -293,22 +287,21 @@ export default function SharedPage() {
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'overdue' ? 'all' : 'overdue'))}
-              className={`rounded-xl p-2.5 border text-left transition-colors ${
+              className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
                 statusFilter === 'overdue'
-                  ? 'bg-clay text-white border-clay'
-                  : statusSummary.overdue.count > 0
-                    ? 'bg-clay/10 border-clay/35 text-clay'
-                    : 'bg-cream border-pebble text-stone'
+                  ? 'bg-sand/70 border-clay'
+                  : 'border-transparent hover:bg-sand/30'
               }`}
             >
-              <div className="flex items-center justify-between text-[11px] mb-0.5">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <AlertCircle size={11} strokeWidth={2.2} />
-                  Vencidos
-                </span>
-                <span className="tabular-nums opacity-80">{statusSummary.overdue.count}</span>
-              </div>
-              <p className="value text-xs font-semibold tabular-nums truncate">
+              <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-clay" />
+                <span>Vencidos ({statusSummary.overdue.count})</span>
+              </p>
+              <p
+                className={`value text-xs font-semibold tabular-nums truncate mt-0.5 ${
+                  statusSummary.overdue.count > 0 ? 'text-clay' : 'text-stone'
+                }`}
+              >
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.overdue.total, true)}
               </p>
             </button>
@@ -316,20 +309,17 @@ export default function SharedPage() {
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'upcoming' ? 'all' : 'upcoming'))}
-              className={`rounded-xl p-2.5 border text-left transition-colors ${
+              className={`px-3 py-2.5 text-center transition-colors border-b-2 ${
                 statusFilter === 'upcoming'
-                  ? 'bg-bark text-cream border-bark'
-                  : 'bg-cream border-pebble text-bark hover:bg-sand/40'
+                  ? 'bg-sand/70 border-[#D4A359]'
+                  : 'border-transparent hover:bg-sand/30'
               }`}
             >
-              <div className="flex items-center justify-between text-[11px] mb-0.5">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <Clock size={11} strokeWidth={2} />
-                  A vencer
-                </span>
-                <span className="tabular-nums opacity-80">{statusSummary.upcoming.count}</span>
-              </div>
-              <p className="value text-xs font-semibold tabular-nums truncate">
+              <p className="text-[11px] text-stone inline-flex items-center justify-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359]" />
+                <span>A vencer ({statusSummary.upcoming.count})</span>
+              </p>
+              <p className="value text-xs font-semibold text-bark tabular-nums truncate mt-0.5">
                 {valuesHidden ? '••••' : formatCurrency(statusSummary.upcoming.total, true)}
               </p>
             </button>
@@ -337,9 +327,16 @@ export default function SharedPage() {
 
           {/* List */}
           <div>
-            <p className="text-stone text-xs font-medium uppercase tracking-wider mb-3 px-1">
-              Lançamentos compartilhados ({filteredTransactions.length})
-            </p>
+            <div className="flex items-center justify-between mb-2 px-1">
+              <p className="text-stone text-xs font-medium uppercase tracking-wider">
+                Lançamentos compartilhados ({filteredTransactions.length})
+              </p>
+            </div>
+            {filteredTransactions.length > 0 && (
+              <p className="text-[11px] text-stone px-1 mb-2.5">
+                Segure o clique (ou clique com botão direito) para alterar o status.
+              </p>
+            )}
             {filteredTransactions.length === 0 ? (
               <EmptyState
                 title="Nenhuma despesa encontrada"
@@ -353,7 +350,7 @@ export default function SharedPage() {
               <TransactionList
                 transactions={filteredTransactions}
                 showCasalMeta
-                onTogglePaid={handleTogglePaid}
+                onChangeStatus={handleChangeStatus}
               />
             )}
           </div>

@@ -9,10 +9,15 @@ import {
   AlertTriangle,
   Users,
   Wallet as WalletIcon,
-  CheckCircle2,
 } from 'lucide-react';
-import type { Transaction, TransactionFormData, Category, Wallet } from '@/lib/types';
-import { formatCurrency, getTodayLocalDate } from '@/lib/utils';
+import type {
+  Transaction,
+  TransactionFormData,
+  Category,
+  Wallet,
+  PaymentStatus,
+} from '@/lib/types';
+import { formatCurrency, getPaymentStatus, getTodayLocalDate } from '@/lib/utils';
 import BranchIcon from './BranchIcon';
 import CategoryIcon from './CategoryIcon';
 
@@ -42,16 +47,14 @@ export default function TransactionModal({
   const [fetchedCategories, setFetchedCategories] = useState<Category[]>([]);
   const [fetchedWallets, setFetchedWallets] = useState<Wallet[]>([]);
   const categories = providedCategories ?? fetchedCategories;
-  const allWallets = providedWallets ?? fetchedWallets;
+  const allWallets = fetchedWallets.length > 0 ? fetchedWallets : (providedWallets ?? []);
 
   const [type, setType] = useState<'income' | 'expense'>(transaction?.type ?? initialType);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState(transaction?.description ?? '');
   const [categoryId, setCategoryId] = useState(transaction?.category_id ?? '');
   const [walletId, setWalletId] = useState(transaction?.wallet_id ?? '');
-  const [date, setDate] = useState(
-    transaction?.date ?? getTodayLocalDate()
-  );
+  const [date, setDate] = useState(transaction?.date ?? getTodayLocalDate());
   const [isFixed, setIsFixed] = useState(transaction?.is_fixed ?? false);
   const [frequency, setFrequency] = useState<FrequencyMode>(
     transaction?.is_recurring ? 'recurring' : 'single'
@@ -64,8 +67,8 @@ export default function TransactionModal({
     'per_installment' | 'total'
   >('total');
   const [isShared, setIsShared] = useState(Boolean(transaction?.is_shared));
-  const [isPaid, setIsPaid] = useState(true);
-  const [isPaidTouched, setIsPaidTouched] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
+  const [statusTouched, setStatusTouched] = useState(false);
   const [notes, setNotes] = useState(transaction?.notes ?? '');
   const [showNotes, setShowNotes] = useState(Boolean(transaction?.notes));
   const [submitting, setSubmitting] = useState(false);
@@ -83,9 +86,9 @@ export default function TransactionModal({
     transaction && (transaction.is_recurring || isProjected || isInstallmentItem)
   );
 
-  // Only show active wallets (plus currently attached disabled wallet if editing)
+  // Disabled wallets must vanish from Nova transação; only show on edit if already linked
   const visibleWallets = allWallets.filter(
-    (w) => w.is_active !== false || w.id === walletId
+    (w) => w.is_active !== false || (isEditing && w.id === walletId)
   );
 
   useEffect(() => {
@@ -136,24 +139,23 @@ export default function TransactionModal({
         })
         .catch((err) => console.error('Erro ao buscar categorias:', err));
     }
-    if (!providedWallets) {
-      fetch('/api/wallets')
-        .then((res) => (res.ok ? res.json() : []))
-        .then((data) => {
-          if (active && Array.isArray(data)) {
-            setFetchedWallets(data);
-          }
-        })
-        .catch(() => {});
-    }
+    // Always fetch latest wallets so disabled accounts disappear immediately
+    fetch('/api/wallets')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (active && Array.isArray(data)) {
+          setFetchedWallets(data);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [isOpen, providedCategories, providedWallets]);
+  }, [isOpen, providedCategories]);
 
   useEffect(() => {
     setConfirmingDelete(false);
-    setIsPaidTouched(false);
+    setStatusTouched(false);
     const todayStr = getTodayLocalDate();
     if (transaction) {
       setType(transaction.type);
@@ -172,10 +174,10 @@ export default function TransactionModal({
       setInstallmentsCount(String(transaction.installment_total ?? 2));
       setInstallmentAmountMode('total');
       setIsShared(Boolean(transaction.is_shared));
-      setIsPaid(
+      setPaymentStatus(
         transaction.id?.startsWith('projected:')
-          ? true
-          : transaction.is_paid !== false
+          ? 'paid'
+          : getPaymentStatus(transaction, todayStr)
       );
       setNotes(transaction.notes ?? '');
       setShowNotes(Boolean(transaction.notes));
@@ -192,7 +194,7 @@ export default function TransactionModal({
       setInstallmentsCount('2');
       setInstallmentAmountMode('total');
       setIsShared(false);
-      setIsPaid(true);
+      setPaymentStatus('paid');
       setNotes('');
       setShowNotes(false);
     }
@@ -210,16 +212,18 @@ export default function TransactionModal({
   useEffect(() => {
     if (!isOpen || transaction) return;
     const firstActive = visibleWallets[0];
-    if (!walletId && firstActive) {
+    if (walletId && !visibleWallets.some((w) => w.id === walletId)) {
+      setWalletId(firstActive?.id ?? '');
+    } else if (!walletId && firstActive) {
       setWalletId(firstActive.id);
     }
   }, [isOpen, transaction, walletId, visibleWallets]);
 
   const handleDateChange = (nextDate: string) => {
     setDate(nextDate);
-    if (!isEditing && !isPaidTouched) {
+    if (!isEditing && !statusTouched) {
       const todayStr = getTodayLocalDate();
-      setIsPaid(nextDate <= todayStr);
+      setPaymentStatus(nextDate <= todayStr ? 'paid' : 'upcoming');
     }
   };
 
@@ -275,7 +279,8 @@ export default function TransactionModal({
       installments: isInst ? parsedInstallments : undefined,
       installment_amount_mode: isInst ? installmentAmountMode : undefined,
       is_shared: type === 'expense' ? isShared : false,
-      is_paid: isPaid,
+      is_paid: paymentStatus === 'paid',
+      payment_status: paymentStatus,
       needs_review: false,
       notes: notes.trim() ? notes.trim() : undefined,
     };
@@ -530,33 +535,54 @@ export default function TransactionModal({
             />
           </div>
 
-          {/* Switches & Frequency */}
+          {/* Switches & Status & Frequency */}
           <div className="bg-sand border border-pebble rounded-xl divide-y divide-pebble">
-            <div className="flex items-center justify-between px-4 py-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2 size={14} className="text-moss shrink-0" strokeWidth={1.8} />
-                <span className="text-xs font-medium text-bark">
-                  {type === 'income' ? 'Já recebido' : 'Já pago'}
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isPaid}
-                onClick={() => {
-                  setIsPaidTouched(true);
-                  setIsPaid((prev) => !prev);
-                }}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                  isPaid ? 'bg-moss' : 'bg-pebble'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-                    isPaid ? 'translate-x-5' : 'translate-x-0'
+            <div className="px-4 py-3 space-y-2">
+              <span className="text-xs font-medium text-bark block">Status</span>
+              <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusTouched(true);
+                    setPaymentStatus('paid');
+                  }}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    paymentStatus === 'paid'
+                      ? 'bg-moss text-white'
+                      : 'text-stone hover:text-bark'
                   }`}
-                />
-              </button>
+                >
+                  {type === 'income' ? 'Recebido' : 'Pago'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusTouched(true);
+                    setPaymentStatus('upcoming');
+                  }}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    paymentStatus === 'upcoming'
+                      ? 'bg-[#D4A359] text-white'
+                      : 'text-stone hover:text-bark'
+                  }`}
+                >
+                  A vencer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusTouched(true);
+                    setPaymentStatus('overdue');
+                  }}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    paymentStatus === 'overdue'
+                      ? 'bg-clay text-white'
+                      : 'text-stone hover:text-bark'
+                  }`}
+                >
+                  Vencida
+                </button>
+              </div>
             </div>
 
             {type === 'expense' && (

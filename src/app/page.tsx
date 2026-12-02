@@ -23,7 +23,7 @@ import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import GrowingTreeBanner from '@/components/GrowingTreeBanner';
 import { usePrivacy } from '@/contexts/PrivacyContext';
-import { Transaction, PeriodFilter, Wallet, SavingsGoal } from '@/lib/types';
+import { Transaction, PeriodFilter, Wallet, SavingsGoal, PaymentStatus } from '@/lib/types';
 import { getPeriodDates, formatCurrency, getPaymentStatus } from '@/lib/utils';
 
 export default function Dashboard() {
@@ -127,10 +127,12 @@ export default function Dashboard() {
           const list: Transaction[] = Array.isArray(data)
             ? data
             : data.transactions || [];
-          const total = list.reduce(
-            (acc, t) => acc + (t.type === 'income' ? Number(t.amount) : -Number(t.amount)),
-            0
-          );
+          const total = list
+            .filter((t) => !t.is_disabled_recurring)
+            .reduce(
+              (acc, t) => acc + (t.type === 'income' ? Number(t.amount) : -Number(t.amount)),
+              0
+            );
           setOverallBalance(total);
         }
       }
@@ -159,12 +161,14 @@ export default function Dashboard() {
           const d = format(subDays(end, 30 - i), 'yyyy-MM-dd');
           dailyMap[d] = 0;
         }
-        data.forEach((t) => {
-          const d = t.date;
-          if (dailyMap[d] !== undefined) {
-            dailyMap[d] += t.type === 'income' ? t.amount : -t.amount;
-          }
-        });
+        data
+          .filter((t) => !t.is_disabled_recurring)
+          .forEach((t) => {
+            const d = t.date;
+            if (dailyMap[d] !== undefined) {
+              dailyMap[d] += t.type === 'income' ? t.amount : -t.amount;
+            }
+          });
 
         let acc = 0;
         const trend = Object.entries(dailyMap)
@@ -324,7 +328,8 @@ export default function Dashboard() {
     period.endDate > todayStr;
 
   const { actualTotals, fullTotals } = useMemo(() => {
-    const full = transactions.reduce(
+    const countable = transactions.filter((t) => !t.is_disabled_recurring);
+    const full = countable.reduce(
       (acc, t) => {
         if (t.type === 'income') acc.income += Number(t.amount);
         else acc.expense += Number(t.amount);
@@ -333,7 +338,7 @@ export default function Dashboard() {
       { income: 0, expense: 0 }
     );
     const actual = isOngoingMonth
-      ? transactions
+      ? countable
           .filter((t) => t.date <= todayStr)
           .reduce(
             (acc, t) => {
@@ -360,6 +365,7 @@ export default function Dashboard() {
     let overdueCount = 0;
     let upcomingCount = 0;
     for (const t of transactions) {
+      if (t.is_disabled_recurring) continue;
       const st = getPaymentStatus(t, todayStr);
       if (st === 'overdue') overdueCount++;
       else if (st === 'upcoming') upcomingCount++;
@@ -367,7 +373,7 @@ export default function Dashboard() {
     return { overdueCount, upcomingCount };
   }, [transactions, todayStr]);
 
-  const handleTogglePaid = async (tx: Transaction) => {
+  const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
     if (tx.id.startsWith('projected:')) {
       await fetch('/api/transactions', {
         method: 'POST',
@@ -381,7 +387,8 @@ export default function Dashboard() {
           date: tx.date,
           is_fixed: tx.is_fixed,
           is_recurring: false,
-          is_paid: true,
+          is_paid: nextStatus === 'paid',
+          payment_status: nextStatus,
           source: 'recurring',
           notes: tx.notes,
         }),
@@ -390,11 +397,14 @@ export default function Dashboard() {
       return;
     }
 
-    const nextPaid = !(tx.is_paid !== false);
     await fetch('/api/transactions', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: tx.id, is_paid: nextPaid }),
+      body: JSON.stringify({
+        id: tx.id,
+        is_paid: nextStatus === 'paid',
+        payment_status: nextStatus,
+      }),
     });
     handleTransactionSaved();
   };
@@ -753,7 +763,7 @@ export default function Dashboard() {
         ) : (
           <TransactionList
             transactions={transactions.slice(0, 10)}
-            onTogglePaid={handleTogglePaid}
+            onChangeStatus={handleChangeStatus}
             onTransactionClick={handleEditTransaction}
           />
         )}
