@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { Sprout } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
+import type { SavingsGoal } from '@/lib/types';
 
-interface TreeStage {
+export interface TreeStage {
   level: number;
   name: string;
 }
@@ -26,7 +28,7 @@ function getDayPhase(hourDecimal: number): DayPhase {
   return 'night';
 }
 
-function getStageForBalance(
+export function getStageForBalance(
   balance: number,
   goal: number
 ): {
@@ -322,12 +324,20 @@ function MinimalTreeScene({
 interface GrowingTreeBannerProps {
   balance: number;
   goal?: number;
+  goals?: SavingsGoal[];
+  selectedGoalId?: string;
+  onSelectGoal?: (id: string) => void;
+  onPlantSeed?: () => void;
   loading?: boolean;
 }
 
 export default function GrowingTreeBanner({
   balance,
   goal = 15000,
+  goals = [],
+  selectedGoalId = 'all',
+  onSelectGoal,
+  onPlantSeed,
   loading = false,
 }: GrowingTreeBannerProps) {
   const [phase, setPhase] = useState<DayPhase>('afternoon');
@@ -343,8 +353,27 @@ export default function GrowingTreeBanner({
     return () => clearInterval(timer);
   }, []);
 
-  const safeGoal = goal > 0 ? goal : 15000;
-  const { stage, progress, goalReached } = getStageForBalance(balance, safeGoal);
+  const activeSingleGoal =
+    selectedGoalId !== 'all' ? goals.find((g) => g.id === selectedGoalId) : undefined;
+
+  const hasGoals = goals.length > 0;
+  const effectiveBalance = activeSingleGoal
+    ? Number(activeSingleGoal.current_amount || 0)
+    : hasGoals
+      ? goals.reduce((s, g) => s + Number(g.current_amount || 0), 0)
+      : balance;
+
+  const effectiveGoal = activeSingleGoal
+    ? Number(activeSingleGoal.target_amount || 0)
+    : hasGoals
+      ? goals.reduce((s, g) => s + Number(g.target_amount || 0), 0)
+      : goal;
+
+  const safeGoal = effectiveGoal > 0 ? effectiveGoal : 15000;
+  const { stage, progress, goalReached } = getStageForBalance(
+    effectiveBalance,
+    safeGoal
+  );
 
   if (loading) {
     return (
@@ -362,11 +391,15 @@ export default function GrowingTreeBanner({
     <div className="bg-cream border border-pebble rounded-2xl overflow-hidden shadow-sm">
       <MinimalTreeScene level={stage.level} phase={phase} />
 
-      <div className="px-4 py-3 border-t border-pebble space-y-2">
+      <div className="px-4 py-3 border-t border-pebble space-y-2.5">
         <div className="flex items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2 min-w-0">
             <span className="font-display text-sm font-medium text-bark truncate">
-              {stage.name}
+              {activeSingleGoal
+                ? `${activeSingleGoal.name} • ${stage.name}`
+                : hasGoals
+                  ? `Jardim das caixinhas • ${stage.name}`
+                  : stage.name}
             </span>
             <span className="text-[11px] text-stone shrink-0">
               Nível {stage.level}/6
@@ -379,20 +412,84 @@ export default function GrowingTreeBanner({
             </span>
           ) : (
             <span className="text-[11px] text-stone shrink-0">
-              Meta{' '}
-              <strong className="value text-bark font-semibold tabular-nums">
-                {formatCurrency(safeGoal, true)}
-              </strong>
+              {hasGoals ? (
+                <>
+                  <strong className="value text-bark font-semibold tabular-nums">
+                    {formatCurrency(effectiveBalance, true)}
+                  </strong>{' '}
+                  de{' '}
+                  <strong className="value text-bark font-semibold tabular-nums">
+                    {formatCurrency(safeGoal, true)}
+                  </strong>
+                </>
+              ) : (
+                <>
+                  Meta{' '}
+                  <strong className="value text-bark font-semibold tabular-nums">
+                    {formatCurrency(safeGoal, true)}
+                  </strong>
+                </>
+              )}
             </span>
           )}
         </div>
 
-        <div className="w-full h-1 rounded-full bg-sand overflow-hidden">
+        <div className="w-full h-1.5 rounded-full bg-sand overflow-hidden">
           <div
             className="h-full rounded-full bg-moss transition-all duration-700"
             style={{ width: `${progress}%` }}
           />
         </div>
+
+        {hasGoals ? (
+          <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5">
+            <button
+              type="button"
+              onClick={() => onSelectGoal?.('all')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-colors ${
+                selectedGoalId === 'all'
+                  ? 'bg-bark text-cream'
+                  : 'bg-sand border border-pebble text-stone hover:text-bark'
+              }`}
+            >
+              <Sprout size={11} strokeWidth={2} />
+              <span>Todas</span>
+            </button>
+            {goals.map((g) => {
+              const selected = selectedGoalId === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => onSelectGoal?.(g.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 transition-colors ${
+                    selected
+                      ? 'bg-moss text-white'
+                      : 'bg-sand border border-pebble text-stone hover:text-bark'
+                  }`}
+                >
+                  {g.name}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          onPlantSeed && (
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <p className="text-[11px] text-stone">
+                Suas caixinhas são as sementes que fazem esta árvore crescer.
+              </p>
+              <button
+                type="button"
+                onClick={onPlantSeed}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-moss/15 text-moss hover:bg-moss hover:text-white text-[11px] font-medium shrink-0 transition-colors"
+              >
+                <Sprout size={11} strokeWidth={2} />
+                <span>Plantar</span>
+              </button>
+            </div>
+          )
+        )}
       </div>
     </div>
   );

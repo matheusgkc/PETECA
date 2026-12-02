@@ -18,13 +18,13 @@ import {
   CreditCard,
   Wallet as WalletIcon,
   Plus,
-  PiggyBank,
   Trash2,
   AlertTriangle,
   CalendarClock,
   ArrowDownLeft,
   ChevronRight,
   Leaf,
+  Sprout,
 } from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import BalanceCard from '@/components/BalanceCard';
@@ -33,9 +33,10 @@ import TransactionList from '@/components/TransactionList';
 import MonthlyPulseChart from '@/components/MonthlyPulseChart';
 import TransactionModal from '@/components/TransactionModal';
 import BalanceCheckModal from '@/components/BalanceCheckModal';
+import PendingDetailsModal, { PendingModalKind } from '@/components/PendingDetailsModal';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
-import GrowingTreeBanner from '@/components/GrowingTreeBanner';
+import GrowingTreeBanner, { getStageForBalance } from '@/components/GrowingTreeBanner';
 import { usePrivacy } from '@/contexts/PrivacyContext';
 import { Transaction, PeriodFilter, Wallet, SavingsGoal, PaymentStatus } from '@/lib/types';
 import { getPeriodDates, formatCurrency, getPaymentStatus } from '@/lib/utils';
@@ -59,6 +60,8 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isBalanceCheckOpen, setIsBalanceCheckOpen] = useState(false);
+  const [pendingModalKind, setPendingModalKind] = useState<PendingModalKind | null>(null);
+  const [selectedTreeGoalId, setSelectedTreeGoalId] = useState<string>('all');
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
 
@@ -341,7 +344,10 @@ export default function Dashboard() {
     setSavingGoalOp(true);
     try {
       const res = await fetch(`/api/goals/${goalId}`, { method: 'DELETE' });
-      if (res.ok) fetchGoals();
+      if (res.ok) {
+        if (selectedTreeGoalId === goalId) setSelectedTreeGoalId('all');
+        fetchGoals();
+      }
     } finally {
       setSavingGoalOp(false);
     }
@@ -447,7 +453,7 @@ export default function Dashboard() {
       <div className="flex items-center justify-between">
         <div className="flex items-center">
           <img
-            src="/logos/logoaplicativo.png?v=4"
+            src="/logos/logoaplicativo.png?v=5"
             alt="PETECA"
             width={40}
             height={40}
@@ -506,8 +512,16 @@ export default function Dashboard() {
         </button>
       )}
 
-      {/* Growing Tree */}
-      <GrowingTreeBanner balance={overallBalance} goal={treeGoal} loading={treeLoading} />
+      {/* Growing Tree (combinado com as Caixinhas como sementes) */}
+      <GrowingTreeBanner
+        balance={overallBalance}
+        goal={treeGoal}
+        goals={goals}
+        selectedGoalId={selectedTreeGoalId}
+        onSelectGoal={setSelectedTreeGoalId}
+        onPlantSeed={() => setShowNewGoalForm(true)}
+        loading={treeLoading}
+      />
 
       {/* Period Selector */}
       <PeriodSelector period={period} onChange={handlePeriodChange} />
@@ -536,15 +550,15 @@ export default function Dashboard() {
             Pendências
           </p>
 
-          {/* Featured Leaf Balance Check Card */}
+          {/* Balanço de contas (fundo limpo sem degradê) */}
           <button
             type="button"
             onClick={() => setIsBalanceCheckOpen(true)}
-            className="w-full relative overflow-hidden bg-gradient-to-br from-cream via-cream to-sand border border-pebble rounded-2xl p-4 shadow-sm hover:border-moss/50 transition-all text-left group"
+            className="w-full bg-cream border border-pebble rounded-2xl p-4 shadow-sm hover:bg-sand/40 transition-colors text-left group"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-tl-2xl rounded-br-2xl rounded-tr-md rounded-bl-md bg-moss text-white flex items-center justify-center shrink-0 shadow-sm">
+                <div className="w-11 h-11 rounded-tl-2xl rounded-br-2xl rounded-tr-md rounded-bl-md bg-moss text-white flex items-center justify-center shrink-0">
                   <Leaf size={19} strokeWidth={1.9} />
                 </div>
                 <div className="min-w-0">
@@ -552,7 +566,7 @@ export default function Dashboard() {
                     Balanço de contas
                   </p>
                   <p className="text-[11px] text-stone truncate">
-                    Deslize as folhas para marcar pago ou pendente
+                    Deslize para marcar pago ou pendente
                   </p>
                 </div>
               </div>
@@ -565,12 +579,13 @@ export default function Dashboard() {
             </div>
           </button>
 
-          {/* Pendências Summary Tiles */}
+          {/* Pendências Summary Tiles (abrem modal direto na Tela Inicial) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {dueSummary.overdueCount > 0 && (
-              <Link
-                href="/transactions?status=overdue"
-                className="bg-clay/10 border border-clay/30 hover:bg-clay/15 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors"
+              <button
+                type="button"
+                onClick={() => setPendingModalKind('overdue')}
+                className="bg-clay/10 border border-clay/30 hover:bg-clay/15 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors text-left"
               >
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-clay/15 text-clay flex items-center justify-center shrink-0">
@@ -587,13 +602,14 @@ export default function Dashboard() {
                 <p className="value text-sm sm:text-base font-semibold text-clay tabular-nums">
                   {valuesHidden ? '••••' : formatCurrency(dueSummary.overdueTotal, true)}
                 </p>
-              </Link>
+              </button>
             )}
 
             {dueSummary.upcomingCount > 0 && (
-              <Link
-                href="/transactions?status=upcoming"
-                className="bg-[#D4A359]/12 border border-[#D4A359]/35 hover:bg-[#D4A359]/18 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors"
+              <button
+                type="button"
+                onClick={() => setPendingModalKind('upcoming')}
+                className="bg-[#D4A359]/12 border border-[#D4A359]/35 hover:bg-[#D4A359]/18 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors text-left"
               >
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-[#D4A359]/20 text-[#9A6B20] flex items-center justify-center shrink-0">
@@ -610,13 +626,14 @@ export default function Dashboard() {
                 <p className="value text-sm sm:text-base font-semibold text-[#9A6B20] tabular-nums">
                   {valuesHidden ? '••••' : formatCurrency(dueSummary.upcomingTotal, true)}
                 </p>
-              </Link>
+              </button>
             )}
 
             {dueSummary.receivableTotal > 0 && (
-              <Link
-                href="/transactions?status=receivable"
-                className="bg-moss/10 border border-moss/30 hover:bg-moss/15 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors"
+              <button
+                type="button"
+                onClick={() => setPendingModalKind('receivable')}
+                className="bg-moss/10 border border-moss/30 hover:bg-moss/15 rounded-2xl p-3.5 flex sm:flex-col items-center sm:items-start justify-between gap-2 transition-colors text-left"
               >
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-moss/15 text-moss flex items-center justify-center shrink-0">
@@ -633,7 +650,7 @@ export default function Dashboard() {
                 <p className="value text-sm sm:text-base font-semibold text-moss tabular-nums">
                   {valuesHidden ? '••••' : `+${formatCurrency(dueSummary.receivableTotal, true)}`}
                 </p>
-              </Link>
+              </button>
             )}
           </div>
         </div>
@@ -765,11 +782,11 @@ export default function Dashboard() {
         {goals.length === 0 && !showNewGoalForm ? (
           <div className="bg-cream border border-pebble rounded-2xl p-4 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <span className="w-8 h-8 rounded-full bg-sand flex items-center justify-center text-stone">
-                <PiggyBank size={16} strokeWidth={1.8} />
+              <span className="w-8 h-8 rounded-full bg-sand flex items-center justify-center text-moss">
+                <Sprout size={16} strokeWidth={1.9} />
               </span>
               <p className="text-xs text-stone">
-                Crie caixinhas para objetivos separados da árvore principal.
+                Cada caixinha é uma semente que faz sua árvore crescer acima.
               </p>
             </div>
           </div>
@@ -781,19 +798,44 @@ export default function Dashboard() {
                   g.target_amount > 0
                     ? Math.min(100, (g.current_amount / g.target_amount) * 100)
                     : 0;
+                const { stage: goalStage } = getStageForBalance(
+                  g.current_amount,
+                  g.target_amount
+                );
+                const isSelectedOnTree = selectedTreeGoalId === g.id;
                 const isAdjusting = activeGoalAdjustId === g.id;
                 return (
-                  <div key={g.id} className="p-4 space-y-2">
+                  <div
+                    key={g.id}
+                    className={`p-4 space-y-2 transition-colors ${
+                      isSelectedOnTree ? 'bg-moss/5' : ''
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-bark truncate">{g.name}</p>
-                        <p className="text-[11px] text-stone tabular-nums">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedTreeGoalId(isSelectedOnTree ? 'all' : g.id)
+                        }
+                        className="min-w-0 text-left group"
+                        title="Visualizar esta semente na árvore"
+                      >
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-medium text-bark group-hover:text-moss truncate transition-colors">
+                            {g.name}
+                          </p>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-moss/12 text-moss text-[10px] font-medium shrink-0">
+                            <Sprout size={10} strokeWidth={2} />
+                            {goalStage.name}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone tabular-nums mt-0.5">
                           {valuesHidden
                             ? '•••• / ••••'
                             : `${formatCurrency(g.current_amount, true)} de ${formatCurrency(g.target_amount, true)}`}{' '}
                           ({pct.toFixed(0)}%)
                         </p>
-                      </div>
+                      </button>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
@@ -907,6 +949,17 @@ export default function Dashboard() {
         onClose={() => setIsBalanceCheckOpen(false)}
         transactions={transactions}
         onChangeStatus={handleChangeStatus}
+      />
+
+      {/* Pending Details Modal (Vencidas / A vencer / A receber) */}
+      <PendingDetailsModal
+        isOpen={pendingModalKind !== null}
+        kind={pendingModalKind || 'overdue'}
+        onSelectKind={(k) => setPendingModalKind(k)}
+        onClose={() => setPendingModalKind(null)}
+        transactions={transactions}
+        onChangeStatus={handleChangeStatus}
+        onEditTransaction={handleEditTransaction}
       />
     </div>
   );

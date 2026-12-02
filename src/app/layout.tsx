@@ -24,7 +24,7 @@ export const metadata: Metadata = {
   manifest: '/manifest.json',
   icons: {
     icon: [
-      { url: '/logos/logocrhome.png?v=4', sizes: '40x40', type: 'image/png' },
+      { url: '/logos/logocrhome.png?v=5', sizes: '40x40', type: 'image/png' },
     ],
     apple: [
       { url: '/icons/icon-192.png?v=4', sizes: '192x192', type: 'image/png' },

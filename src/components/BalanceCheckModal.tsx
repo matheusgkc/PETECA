@@ -3,16 +3,12 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X,
-  Check,
-  Clock,
   Wallet as WalletIcon,
   Calendar,
   CalendarClock,
   Users,
   CheckCircle2,
-  ArrowLeft,
-  ArrowRight,
-  Leaf,
+  Sprout,
 } from 'lucide-react';
 import type { PaymentStatus, Transaction } from '@/lib/types';
 import {
@@ -31,72 +27,6 @@ interface BalanceCheckModalProps {
 }
 
 const SWIPE_THRESHOLD = 85;
-
-function LeafVeinsOverlay({ tint }: { tint: 'neutral' | 'moss' | 'clay' }) {
-  const stroke =
-    tint === 'moss' ? '#5F7A3A' : tint === 'clay' ? '#A06030' : '#D4C4B0';
-  const opacity = tint === 'neutral' ? 0.35 : 0.25;
-
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 320 300"
-      className="absolute inset-0 w-full h-full pointer-events-none"
-      preserveAspectRatio="none"
-    >
-      {/* Diagonal organic midrib from top-left stem corner to bottom-right tip */}
-      <path
-        d="M 18 18 Q 145 135 302 282"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.6"
-        strokeOpacity={opacity}
-        strokeLinecap="round"
-      />
-      {/* Delicate lateral leaf veins */}
-      <path
-        d="M 80 74 Q 140 52 215 62"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.1"
-        strokeOpacity={opacity * 0.85}
-        strokeLinecap="round"
-      />
-      <path
-        d="M 80 74 Q 58 140 66 205"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.1"
-        strokeOpacity={opacity * 0.85}
-        strokeLinecap="round"
-      />
-      <path
-        d="M 155 144 Q 212 122 272 135"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.1"
-        strokeOpacity={opacity * 0.85}
-        strokeLinecap="round"
-      />
-      <path
-        d="M 155 144 Q 130 205 142 260"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.1"
-        strokeOpacity={opacity * 0.85}
-        strokeLinecap="round"
-      />
-      <path
-        d="M 225 210 Q 260 198 292 208"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1"
-        strokeOpacity={opacity * 0.75}
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 export default function BalanceCheckModal({
   isOpen,
@@ -232,26 +162,26 @@ export default function BalanceCheckModal({
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-md bg-sand border border-pebble rounded-3xl shadow-2xl p-5 space-y-4 overflow-hidden">
+      <div className="relative w-full max-w-md bg-cream border border-pebble rounded-3xl shadow-2xl p-5 space-y-4 overflow-hidden">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-tl-xl rounded-br-xl rounded-tr-sm rounded-bl-sm bg-moss/15 text-moss flex items-center justify-center shrink-0">
-              <Leaf size={16} strokeWidth={2} />
+            <div className="w-9 h-9 rounded-2xl bg-moss/12 text-moss flex items-center justify-center shrink-0">
+              <Sprout size={18} strokeWidth={2} />
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-bark text-lg font-semibold leading-tight">
                 Balanço de contas
               </h2>
               <p className="text-[11px] text-stone">
-                Deslize a folha para a direita (pago) ou esquerda (pendente)
+                Arraste para direita (pago) ou esquerda (pendente)
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-cream border border-pebble text-stone hover:text-bark flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-xl bg-sand border border-pebble text-stone hover:text-bark flex items-center justify-center shrink-0"
             aria-label="Fechar balanço"
           >
             <X size={16} />
@@ -266,7 +196,7 @@ export default function BalanceCheckModal({
                 {Math.min(cursor + (isFinished ? 0 : 1), deck.length)} de {deck.length}
               </span>
             </div>
-            <div className="w-full h-1.5 bg-pebble/70 rounded-full overflow-hidden">
+            <div className="w-full h-1.5 bg-sand rounded-full overflow-hidden">
               <div
                 className="h-full bg-moss rounded-full transition-all duration-200"
                 style={{ width: `${progressPct}%` }}
@@ -275,11 +205,10 @@ export default function BalanceCheckModal({
           </div>
         )}
 
-        {/* Stacked Botanical Leaf Deck */}
-        {deck.length === 0 ? (
-          <div className="bg-cream border border-pebble rounded-tl-[56px] rounded-br-[56px] rounded-tr-2xl rounded-bl-2xl p-8 text-center space-y-3 relative overflow-hidden">
-            <LeafVeinsOverlay tint="moss" />
-            <div className="relative z-10 space-y-3">
+        {/* Inner Soft Tray + Clean Sculpted Leaf Cards */}
+        <div className="bg-sand/70 border border-pebble/80 rounded-2xl p-3.5">
+          {deck.length === 0 ? (
+            <div className="bg-cream border border-pebble rounded-2xl p-8 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-moss/12 text-moss flex items-center justify-center mx-auto">
                 <CheckCircle2 size={24} />
               </div>
@@ -290,12 +219,9 @@ export default function BalanceCheckModal({
                 Tudo já está marcado como pago ou recebido.
               </p>
             </div>
-          </div>
-        ) : isFinished ? (
-          <div className="bg-cream border border-pebble rounded-tl-[64px] rounded-br-[64px] rounded-tr-2xl rounded-bl-2xl p-7 text-center space-y-4 relative overflow-hidden">
-            <LeafVeinsOverlay tint="moss" />
-            <div className="relative z-10 space-y-4">
-              <div className="w-14 h-14 rounded-tl-2xl rounded-br-2xl rounded-tr-md rounded-bl-md bg-moss/15 text-moss flex items-center justify-center mx-auto">
+          ) : isFinished ? (
+            <div className="bg-cream border border-pebble rounded-2xl p-7 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-moss/15 text-moss flex items-center justify-center mx-auto">
                 <CheckCircle2 size={28} strokeWidth={1.8} />
               </div>
               <div className="space-y-1">
@@ -304,7 +230,7 @@ export default function BalanceCheckModal({
                 </h3>
                 <p className="text-xs text-stone">
                   Você conferiu {deck.length}{' '}
-                  {deck.length === 1 ? 'folha pendente' : 'folhas pendentes'}.
+                  {deck.length === 1 ? 'conta pendente' : 'contas pendentes'}.
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -325,10 +251,8 @@ export default function BalanceCheckModal({
                 Concluir
               </button>
             </div>
-          </div>
-        ) : (
-          <>
-            <div className="relative h-[320px] w-full pt-2">
+          ) : (
+            <div className="relative h-[296px] w-full">
               {visibleCards
                 .slice()
                 .reverse()
@@ -346,18 +270,18 @@ export default function BalanceCheckModal({
                   let transformStyle = '';
                   if (isFront) {
                     if (exitDirection === 'right') {
-                      transformStyle = 'translate3d(420px, -24px, 0) rotate(20deg)';
+                      transformStyle = 'translate3d(420px, -20px, 0) rotate(16deg)';
                     } else if (exitDirection === 'left') {
-                      transformStyle = 'translate3d(-420px, -24px, 0) rotate(-20deg)';
+                      transformStyle = 'translate3d(-420px, -20px, 0) rotate(-16deg)';
                     } else {
                       transformStyle = `translate3d(${dragX}px, ${
-                        Math.abs(dragX) * -0.05
-                      }px, 0) rotate(${dragX * 0.048}deg)`;
+                        Math.abs(dragX) * -0.04
+                      }px, 0) rotate(${dragX * 0.042}deg)`;
                     }
                   } else if (stackIdx === 1) {
-                    transformStyle = 'translate3d(-4px, 10px, 0) rotate(-2.5deg) scale(0.95)';
+                    transformStyle = 'translate3d(0, 10px, 0) scale(0.96)';
                   } else {
-                    transformStyle = 'translate3d(4px, 20px, 0) rotate(2.5deg) scale(0.91)';
+                    transformStyle = 'translate3d(0, 20px, 0) scale(0.92)';
                   }
 
                   const leafTint: 'neutral' | 'moss' | 'clay' =
@@ -382,15 +306,17 @@ export default function BalanceCheckModal({
                             ? 0
                             : 1
                           : stackIdx === 1
-                            ? 0.9
-                            : 0.68,
+                            ? 0.92
+                            : 0.72,
                       }}
-                      className={`absolute inset-x-1 top-2 bottom-4 bg-cream border-2 overflow-hidden shadow-md flex flex-col justify-between p-6 rounded-tl-[72px] rounded-br-[72px] rounded-tr-[22px] rounded-bl-[22px] ${
-                        leafTint === 'moss'
-                          ? 'border-moss bg-gradient-to-br from-cream to-moss/10'
-                          : leafTint === 'clay'
-                            ? 'border-clay bg-gradient-to-br from-cream to-clay/10'
-                            : 'border-pebble bg-gradient-to-br from-cream via-cream to-sand/70'
+                      className={`absolute inset-x-0 top-0 bottom-5 overflow-hidden shadow-sm flex flex-col justify-between p-5 rounded-[24px] rounded-tl-[54px] rounded-br-[54px] border ${
+                        !isFront
+                          ? 'bg-sand border-pebble'
+                          : leafTint === 'moss'
+                            ? 'bg-cream border-moss ring-2 ring-moss/25'
+                            : leafTint === 'clay'
+                              ? 'bg-cream border-clay ring-2 ring-clay/25'
+                              : 'bg-cream border-pebble'
                       } ${
                         isFront
                           ? `touch-none select-none cursor-grab active:cursor-grabbing ${
@@ -399,33 +325,42 @@ export default function BalanceCheckModal({
                           : 'pointer-events-none transition-all duration-200 ease-out'
                       }`}
                     >
-                      {/* Botanical veins inside leaf */}
-                      <LeafVeinsOverlay tint={leafTint} />
+                      {/* Clean top leaf accent stripe */}
+                      <div
+                        className={`absolute top-0 inset-x-0 h-1 ${
+                          leafTint === 'moss'
+                            ? 'bg-moss'
+                            : leafTint === 'clay'
+                              ? 'bg-clay'
+                              : isIncome
+                                ? 'bg-moss/60'
+                                : 'bg-soil/35'
+                        }`}
+                      />
 
-                      {/* Swipe Stamps */}
+                      {/* Swipe Text Stamps */}
                       {isFront && rightOpacity > 0 && (
                         <div
                           style={{ opacity: rightOpacity }}
-                          className="absolute top-6 right-5 px-3 py-1 rounded-tl-xl rounded-br-xl rounded-tr-sm rounded-bl-sm border-2 border-moss bg-moss/15 text-moss text-xs font-bold tracking-wider uppercase rotate-6 pointer-events-none z-20 inline-flex items-center gap-1"
+                          className="absolute top-5 right-5 px-3 py-1 rounded-xl border-2 border-moss bg-cream text-moss text-xs font-bold tracking-wider uppercase rotate-6 pointer-events-none z-20"
                         >
-                          <Leaf size={12} />
                           Pago
                         </div>
                       )}
                       {isFront && leftOpacity > 0 && (
                         <div
                           style={{ opacity: leftOpacity }}
-                          className="absolute top-6 left-7 px-3 py-1 rounded-tl-xl rounded-br-xl rounded-tr-sm rounded-bl-sm border-2 border-clay bg-clay/15 text-clay text-xs font-bold tracking-wider uppercase -rotate-6 pointer-events-none z-20"
+                          className="absolute top-5 left-6 px-3 py-1 rounded-xl border-2 border-clay bg-cream text-clay text-xs font-bold tracking-wider uppercase -rotate-6 pointer-events-none z-20"
                         >
                           Pendente
                         </div>
                       )}
 
                       {/* Top Card Row */}
-                      <div className="relative z-10 flex items-center justify-between gap-2 pl-2">
+                      <div className="relative z-10 flex items-center justify-between gap-2 pt-1 pl-2">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
-                            className="w-8 h-8 rounded-tl-xl rounded-br-xl rounded-tr-md rounded-bl-md shrink-0 flex items-center justify-center text-white"
+                            className="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center text-white"
                             style={{ backgroundColor: tx.category?.color || '#9C8B7A' }}
                           >
                             <CategoryIcon
@@ -496,32 +431,30 @@ export default function BalanceCheckModal({
                   );
                 })}
             </div>
+          )}
+        </div>
 
-            {/* Strictly Pago & Pendente Buttons */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => commitAction('left')}
-                disabled={Boolean(exitDirection)}
-                className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-clay/12 hover:bg-clay/20 border border-clay/30 text-clay text-xs font-semibold transition-colors disabled:opacity-50"
-              >
-                <ArrowLeft size={14} strokeWidth={2.2} />
-                <Clock size={13} strokeWidth={2.2} />
-                <span>Pendente</span>
-              </button>
+        {/* Strictly Text-Only Pendente & Pago Buttons */}
+        {deck.length > 0 && !isFinished && (
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => commitAction('left')}
+              disabled={Boolean(exitDirection)}
+              className="py-3 rounded-xl bg-clay/12 hover:bg-clay/20 border border-clay/30 text-clay text-xs font-semibold transition-colors disabled:opacity-50 text-center"
+            >
+              Pendente
+            </button>
 
-              <button
-                type="button"
-                onClick={() => commitAction('right')}
-                disabled={Boolean(exitDirection)}
-                className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-moss hover:bg-bark text-white text-xs font-semibold transition-colors disabled:opacity-50"
-              >
-                <Check size={14} strokeWidth={2.3} />
-                <span>Pago</span>
-                <ArrowRight size={14} strokeWidth={2.2} />
-              </button>
-            </div>
-          </>
+            <button
+              type="button"
+              onClick={() => commitAction('right')}
+              disabled={Boolean(exitDirection)}
+              className="py-3 rounded-xl bg-moss hover:bg-bark text-white text-xs font-semibold transition-colors disabled:opacity-50 text-center"
+            >
+              Pago
+            </button>
+          </div>
         )}
       </div>
     </div>

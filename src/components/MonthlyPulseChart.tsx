@@ -147,34 +147,7 @@ export default function MonthlyPulseChart({ data }: MonthlyPulseChartProps) {
         </AreaChart>
       </ResponsiveContainer>
 
-      {/* Net Balance Strip per Month */}
-      <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-pebble/80">
-        {data.map((m) => {
-          const net = m.income - m.expense;
-          const isNeg = net < 0;
-          return (
-            <div
-              key={m.label}
-              className="rounded-xl bg-sand/80 border border-pebble/80 px-1.5 py-2 text-center min-w-0"
-            >
-              <p className="text-[10px] font-medium text-stone truncate">{m.label}</p>
-              <p
-                className={`text-[11px] font-semibold tabular-nums truncate mt-0.5 ${
-                  net === 0 ? 'text-stone' : isNeg ? 'text-clay' : 'text-moss'
-                }`}
-              >
-                {valuesHidden
-                  ? '•••'
-                  : net === 0
-                    ? 'R$ 0'
-                    : `${net > 0 ? '+' : '-'}${Math.abs(net) >= 1000 ? `${(Math.abs(net) / 1000).toFixed(1)}k` : Math.round(Math.abs(net))}`}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-
-      <p className="text-[11px] text-stone text-center">
+      <p className="text-[11px] text-stone text-center pt-1">
         {positiveMonths} de {data.length} meses com saldo positivo
       </p>
     </div>
