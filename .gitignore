@@ -16,3 +16,5 @@ public/workbox-*.js
 
 # local persisted app data
 .peteca-db.json
+
+.vercel

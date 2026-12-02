@@ -1,9 +1,18 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { format, subDays } from 'date-fns';
-import { Settings, User } from 'lucide-react';
+import {
+  Settings,
+  User,
+  Smartphone,
+  CreditCard,
+  Wallet as WalletIcon,
+  Plus,
+  PiggyBank,
+  Trash2,
+} from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import BalanceCard from '@/components/BalanceCard';
 import QuickActions from '@/components/QuickActions';
@@ -13,8 +22,9 @@ import TransactionModal from '@/components/TransactionModal';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import GrowingTreeBanner from '@/components/GrowingTreeBanner';
-import { Transaction, PeriodFilter } from '@/lib/types';
-import { getPeriodDates } from '@/lib/utils';
+import { usePrivacy } from '@/contexts/PrivacyContext';
+import { Transaction, PeriodFilter, Wallet, SavingsGoal } from '@/lib/types';
+import { getPeriodDates, formatCurrency } from '@/lib/utils';
 
 export default function Dashboard() {
   const [period, setPeriod] = useState<PeriodFilter>({
@@ -22,6 +32,9 @@ export default function Dashboard() {
     ...getPeriodDates('month'),
   });
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [reviewQueue, setReviewQueue] = useState<Transaction[]>([]);
+  const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [trendData, setTrendData] = useState<{ date: string; balance: number }[]>([]);
   const [overallBalance, setOverallBalance] = useState<number>(0);
   const [treeGoal, setTreeGoal] = useState<number>(15000);
@@ -31,6 +44,17 @@ export default function Dashboard() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
+
+  // Caixinhas UI states
+  const [showNewGoalForm, setShowNewGoalForm] = useState(false);
+  const [newGoalName, setNewGoalName] = useState('');
+  const [newGoalTarget, setNewGoalTarget] = useState('');
+  const [newGoalInitial, setNewGoalInitial] = useState('');
+  const [activeGoalAdjustId, setActiveGoalAdjustId] = useState<string | null>(null);
+  const [goalAdjustAmount, setGoalAdjustAmount] = useState('');
+  const [savingGoalOp, setSavingGoalOp] = useState(false);
+
+  const { valuesHidden } = usePrivacy();
 
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
@@ -51,6 +75,45 @@ export default function Dashboard() {
       setLoading(false);
     }
   }, [period.startDate, period.endDate]);
+
+  const fetchReviewQueue = useCallback(async () => {
+    try {
+      const res = await fetch('/api/transactions?needs_review=true');
+      if (res.ok) {
+        const data = await res.json();
+        const list: Transaction[] = Array.isArray(data)
+          ? data
+          : data.transactions || [];
+        setReviewQueue(list.map((t) => ({ ...t, amount: Number(t.amount) })));
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const fetchWallets = useCallback(async () => {
+    try {
+      const res = await fetch('/api/wallets');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) setWallets(data);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const fetchGoals = useCallback(async () => {
+    try {
+      const res = await fetch('/api/goals');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) setGoals(data);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const fetchOverallBalance = useCallback(async () => {
     try {
@@ -152,19 +215,21 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchTrendData();
-  }, [fetchTrendData]);
-
-  useEffect(() => {
     fetchOverallBalance();
-  }, [fetchOverallBalance]);
-
-  useEffect(() => {
     fetchTreeGoal();
-  }, [fetchTreeGoal]);
-
-  useEffect(() => {
     fetchCurrentUser();
-  }, [fetchCurrentUser]);
+    fetchReviewQueue();
+    fetchWallets();
+    fetchGoals();
+  }, [
+    fetchTrendData,
+    fetchOverallBalance,
+    fetchTreeGoal,
+    fetchCurrentUser,
+    fetchReviewQueue,
+    fetchWallets,
+    fetchGoals,
+  ]);
 
   const handlePeriodChange = (newPeriod: PeriodFilter) => {
     setPeriod(newPeriod);
@@ -188,16 +253,103 @@ export default function Dashboard() {
     fetchTransactions();
     fetchTrendData();
     fetchOverallBalance();
+    fetchReviewQueue();
+    fetchWallets();
   };
 
-  const totals = transactions.reduce(
-    (acc, t) => {
-      if (t.type === 'income') acc.income += Number(t.amount);
-      else acc.expense += Number(t.amount);
-      return acc;
-    },
-    { income: 0, expense: 0 }
-  );
+  const handleCreateGoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = parseFloat(newGoalTarget.replace(',', '.'));
+    const initial = parseFloat(newGoalInitial.replace(',', '.') || '0') || 0;
+    if (!newGoalName.trim() || !Number.isFinite(target) || target <= 0) return;
+
+    setSavingGoalOp(true);
+    try {
+      const res = await fetch('/api/goals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newGoalName.trim(),
+          target_amount: target,
+          current_amount: initial,
+        }),
+      });
+      if (res.ok) {
+        setNewGoalName('');
+        setNewGoalTarget('');
+        setNewGoalInitial('');
+        setShowNewGoalForm(false);
+        fetchGoals();
+      }
+    } finally {
+      setSavingGoalOp(false);
+    }
+  };
+
+  const handleAdjustGoal = async (goalId: string, sign: 1 | -1) => {
+    const val = parseFloat(goalAdjustAmount.replace(',', '.'));
+    if (!Number.isFinite(val) || val <= 0) return;
+
+    setSavingGoalOp(true);
+    try {
+      const res = await fetch(`/api/goals/${goalId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delta: sign * val }),
+      });
+      if (res.ok) {
+        setGoalAdjustAmount('');
+        setActiveGoalAdjustId(null);
+        fetchGoals();
+      }
+    } finally {
+      setSavingGoalOp(false);
+    }
+  };
+
+  const handleDeleteGoal = async (goalId: string) => {
+    setSavingGoalOp(true);
+    try {
+      const res = await fetch(`/api/goals/${goalId}`, { method: 'DELETE' });
+      if (res.ok) fetchGoals();
+    } finally {
+      setSavingGoalOp(false);
+    }
+  };
+
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const isOngoingMonth =
+    period.type === 'month' &&
+    period.startDate <= todayStr &&
+    period.endDate > todayStr;
+
+  const { actualTotals, fullTotals } = useMemo(() => {
+    const full = transactions.reduce(
+      (acc, t) => {
+        if (t.type === 'income') acc.income += Number(t.amount);
+        else acc.expense += Number(t.amount);
+        return acc;
+      },
+      { income: 0, expense: 0 }
+    );
+    const actual = isOngoingMonth
+      ? transactions
+          .filter((t) => t.date <= todayStr)
+          .reduce(
+            (acc, t) => {
+              if (t.type === 'income') acc.income += Number(t.amount);
+              else acc.expense += Number(t.amount);
+              return acc;
+            },
+            { income: 0, expense: 0 }
+          )
+      : full;
+    return { actualTotals: actual, fullTotals: full };
+  }, [transactions, isOngoingMonth, todayStr]);
+
+  const projectedMonthBalance = isOngoingMonth
+    ? fullTotals.income - fullTotals.expense
+    : null;
 
   return (
     <div className="space-y-5 py-5">
@@ -236,6 +388,34 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* Apple Pay Review Banner */}
+      {reviewQueue.length > 0 && (
+        <button
+          type="button"
+          onClick={() => handleEditTransaction(reviewQueue[0])}
+          className="w-full bg-cream border border-[#D4A359]/60 rounded-2xl p-3.5 flex items-center justify-between gap-3 text-left hover:bg-sand/40 transition-colors"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-full bg-[#D4A359]/20 text-bark flex items-center justify-center shrink-0">
+              <Smartphone size={16} strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-bark">
+                {reviewQueue.length === 1
+                  ? '1 compra do Apple Pay para revisar'
+                  : `${reviewQueue.length} compras do Apple Pay para revisar`}
+              </p>
+              <p className="text-[11px] text-stone truncate">
+                Toque para confirmar a categoria de {reviewQueue[0].description}
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-bark text-cream text-[11px] font-medium shrink-0">
+            Revisar
+          </span>
+        </button>
+      )}
+
       {/* Growing Tree */}
       <GrowingTreeBanner balance={overallBalance} goal={treeGoal} loading={treeLoading} />
 
@@ -247,15 +427,238 @@ export default function Dashboard() {
         <LoadingSkeleton type="card" />
       ) : (
         <BalanceCard
-          income={totals.income}
-          expense={totals.expense}
-          balance={totals.income - totals.expense}
+          income={actualTotals.income}
+          expense={actualTotals.expense}
+          balance={actualTotals.income - actualTotals.expense}
+          projectedBalance={projectedMonthBalance}
           showToggle={false}
         />
       )}
 
       {/* Quick Actions */}
       <QuickActions onNewTransaction={handleNewTransaction} />
+
+      {/* Wallets Strip */}
+      {wallets.length > 0 && (
+        <div>
+          <div className="flex justify-between items-center mb-2.5">
+            <p className="text-stone text-xs font-medium uppercase tracking-wider">
+              Contas e cartões
+            </p>
+            <Link
+              href="/settings#wallets"
+              className="text-moss text-xs font-medium hover:text-bark transition-colors"
+            >
+              Gerenciar
+            </Link>
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {wallets.map((w) => {
+              const isCard = w.kind === 'credit_card';
+              const displayValue = isCard
+                ? w.current_invoice ?? 0
+                : w.current_balance ?? w.initial_balance;
+              return (
+                <div
+                  key={w.id}
+                  className="min-w-[155px] bg-cream border border-pebble rounded-2xl p-3.5 shrink-0"
+                >
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <span
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-white shrink-0"
+                      style={{ backgroundColor: w.color }}
+                    >
+                      {isCard ? (
+                        <CreditCard size={12} strokeWidth={2} />
+                      ) : (
+                        <WalletIcon size={12} strokeWidth={2} />
+                      )}
+                    </span>
+                    <span className="text-xs font-medium text-bark truncate">
+                      {w.name}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-stone">
+                    {isCard ? 'Fatura atual' : 'Saldo'}
+                  </p>
+                  <p
+                    className={`value text-sm font-semibold tabular-nums ${
+                      isCard
+                        ? 'text-clay'
+                        : displayValue >= 0
+                          ? 'text-bark'
+                          : 'text-clay'
+                    }`}
+                  >
+                    {valuesHidden ? '••••' : formatCurrency(displayValue, true)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Caixinhas / Sub-metas */}
+      <div className="space-y-2.5">
+        <div className="flex justify-between items-center">
+          <p className="text-stone text-xs font-medium uppercase tracking-wider">
+            Caixinhas
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowNewGoalForm((v) => !v)}
+            className="inline-flex items-center gap-1 text-moss text-xs font-medium hover:text-bark transition-colors"
+          >
+            <Plus size={13} strokeWidth={2.2} />
+            <span>{showNewGoalForm ? 'Fechar' : 'Nova caixinha'}</span>
+          </button>
+        </div>
+
+        {showNewGoalForm && (
+          <form
+            onSubmit={handleCreateGoal}
+            className="bg-cream border border-pebble rounded-2xl p-4 space-y-2.5"
+          >
+            <input
+              type="text"
+              placeholder="Nome (ex.: Viagem, Reserva)"
+              value={newGoalName}
+              onChange={(e) => setNewGoalName(e.target.value)}
+              required
+              className="w-full bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="1"
+                placeholder="Meta (R$)"
+                value={newGoalTarget}
+                onChange={(e) => setNewGoalTarget(e.target.value)}
+                required
+                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
+              />
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                placeholder="Guardado (R$)"
+                value={newGoalInitial}
+                onChange={(e) => setNewGoalInitial(e.target.value)}
+                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingGoalOp}
+              className="w-full py-2.5 rounded-xl bg-moss hover:bg-bark text-white text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              {savingGoalOp ? 'Salvando...' : 'Criar caixinha'}
+            </button>
+          </form>
+        )}
+
+        {goals.length === 0 && !showNewGoalForm ? (
+          <div className="bg-cream border border-pebble rounded-2xl p-4 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-8 rounded-full bg-sand flex items-center justify-center text-stone">
+                <PiggyBank size={16} strokeWidth={1.8} />
+              </span>
+              <p className="text-xs text-stone">
+                Crie caixinhas para objetivos separados da árvore principal.
+              </p>
+            </div>
+          </div>
+        ) : (
+          goals.length > 0 && (
+            <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden">
+              {goals.map((g) => {
+                const pct =
+                  g.target_amount > 0
+                    ? Math.min(100, (g.current_amount / g.target_amount) * 100)
+                    : 0;
+                const isAdjusting = activeGoalAdjustId === g.id;
+                return (
+                  <div key={g.id} className="p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-bark truncate">{g.name}</p>
+                        <p className="text-[11px] text-stone tabular-nums">
+                          {valuesHidden
+                            ? '•••• / ••••'
+                            : `${formatCurrency(g.current_amount, true)} de ${formatCurrency(g.target_amount, true)}`}{' '}
+                          ({pct.toFixed(0)}%)
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveGoalAdjustId(isAdjusting ? null : g.id);
+                            setGoalAdjustAmount('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-sand border border-pebble text-[11px] font-medium text-bark hover:bg-pebble/40"
+                        >
+                          {isAdjusting ? 'Fechar' : 'Movimentar'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGoal(g.id)}
+                          className="p-1.5 rounded-lg text-stone hover:text-clay"
+                          aria-label={`Excluir ${g.name}`}
+                        >
+                          <Trash2 size={13} strokeWidth={1.8} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="w-full h-2 rounded-full bg-sand overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%`, backgroundColor: g.color || '#5F7A3A' }}
+                      />
+                    </div>
+
+                    {isAdjusting && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="0.01"
+                          min="0.01"
+                          placeholder="Valor (R$)"
+                          value={goalAdjustAmount}
+                          onChange={(e) => setGoalAdjustAmount(e.target.value)}
+                          className="flex-1 min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingGoalOp}
+                          onClick={() => handleAdjustGoal(g.id, 1)}
+                          className="px-3 py-2 rounded-xl bg-moss text-white text-xs font-medium shrink-0"
+                        >
+                          + Guardar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingGoalOp}
+                          onClick={() => handleAdjustGoal(g.id, -1)}
+                          className="px-3 py-2 rounded-xl bg-sand border border-pebble text-clay text-xs font-medium shrink-0"
+                        >
+                          - Retirar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
+      </div>
 
       {/* Trend Chart */}
       {trendData.length > 0 && <TrendLineChart data={trendData} />}
@@ -289,6 +692,7 @@ export default function Dashboard() {
           setSelectedTransaction(undefined);
         }}
         transaction={selectedTransaction}
+        wallets={wallets}
         type={transactionType}
         onSaved={handleTransactionSaved}
       />

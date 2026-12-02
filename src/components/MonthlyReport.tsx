@@ -36,14 +36,19 @@ export default function MonthlyReport({ report }: MonthlyReportProps) {
     },
   ];
 
-  const pieData = report.byCategory.map((cs) => ({
+  const nonZeroCategories = report.byCategory.filter((cs) => cs.total > 0);
+  const budgetedCategories = report.byCategory.filter(
+    (cs) => cs.monthlyLimit && cs.monthlyLimit > 0
+  );
+
+  const pieData = nonZeroCategories.map((cs) => ({
     name: cs.category.name,
     value: cs.total,
     color: cs.category.color,
     icon: cs.category.icon,
   }));
 
-  const totalExpenses = report.byCategory.reduce((s, c) => s + c.total, 0);
+  const totalExpenses = nonZeroCategories.reduce((s, c) => s + c.total, 0);
 
   return (
     <div className="space-y-4">
@@ -90,14 +95,69 @@ export default function MonthlyReport({ report }: MonthlyReportProps) {
         })}
       </div>
 
+      {budgetedCategories.length > 0 && (
+        <div className="bg-cream border border-pebble rounded-2xl p-5 space-y-3.5">
+          <h3 className="text-stone text-xs font-medium uppercase tracking-wider">
+            Orçamento por categoria
+          </h3>
+          {budgetedCategories.map((cs) => {
+            const limit = cs.monthlyLimit || 1;
+            const ratio = cs.total / limit;
+            const pct = Math.min(100, ratio * 100);
+            const over = cs.total > limit;
+            const warning = !over && ratio >= 0.8;
+            const barColor = over ? '#B85D43' : warning ? '#D4A359' : '#5F7A3A';
+            return (
+              <div key={`budget-${cs.category.id}`} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-white"
+                      style={{ backgroundColor: cs.category.color }}
+                    >
+                      <CategoryIcon name={cs.category.icon} size={12} strokeWidth={2} />
+                    </span>
+                    <span className="text-xs font-medium text-bark truncate">
+                      {cs.category.name}
+                    </span>
+                  </div>
+                  <span className="text-xs tabular-nums shrink-0">
+                    <span className={`font-semibold ${over ? 'text-clay' : 'text-bark'}`}>
+                      {formatCurrency(cs.total, true)}
+                    </span>{' '}
+                    <span className="text-stone">/ {formatCurrency(limit, true)}</span>
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-sand overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{ width: `${pct}%`, backgroundColor: barColor }}
+                  />
+                </div>
+                <div className="flex justify-between text-[11px] tabular-nums">
+                  <span className={over ? 'text-clay font-medium' : warning ? 'text-[#B87D28] font-medium' : 'text-stone'}>
+                    {over
+                      ? `Excedido em ${formatCurrency(cs.total - limit, true)}`
+                      : warning
+                        ? `Atenção: ${(ratio * 100).toFixed(0)}% do limite`
+                        : `Restam ${formatCurrency(limit - cs.total, true)}`}
+                  </span>
+                  <span className="text-stone">{(ratio * 100).toFixed(0)}%</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {pieData.length > 0 && <CategoryPieChart data={pieData} />}
 
-      {report.byCategory.length > 0 && (
+      {nonZeroCategories.length > 0 && (
         <div className="bg-cream border border-pebble rounded-2xl p-5 space-y-3.5">
           <h3 className="text-stone text-xs font-medium uppercase tracking-wider">
             Comparação por categoria
           </h3>
-          {report.byCategory.map((cs) => {
+          {nonZeroCategories.map((cs) => {
             const pct = totalExpenses > 0 ? (cs.total / totalExpenses) * 100 : 0;
             const changePositive = cs.change >= 0;
             return (

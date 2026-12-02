@@ -3,6 +3,12 @@ import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest } from '@/lib/auth';
 import { getUserStore, saveUserStores } from '@/lib/mock-data';
 
+function normalizeMonthlyLimit(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export async function PUT(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -14,6 +20,13 @@ export async function PUT(
     }
 
     const body = await request.json();
+    const updates = { ...body };
+    if ('monthly_limit' in updates) {
+      updates.monthly_limit =
+        updates.type === 'income'
+          ? null
+          : normalizeMonthlyLimit(updates.monthly_limit);
+    }
 
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
@@ -21,7 +34,7 @@ export async function PUT(
       if (idx === -1) {
         return NextResponse.json({ error: 'Category not found' }, { status: 404 });
       }
-      store.categories[idx] = { ...store.categories[idx], ...body };
+      store.categories[idx] = { ...store.categories[idx], ...updates };
       store.transactions.forEach((tx) => {
         if (tx.category_id === params.id) {
           tx.category = store.categories[idx];
@@ -34,17 +47,37 @@ export async function PUT(
     const supabase = createServerClient();
     const { data: category, error } = await supabase
       .from('categories')
-      .update(body)
+      .update(updates)
       .eq('id', params.id)
       .eq('user_id', user.id)
       .select()
       .single();
 
     if (error) {
+      if (error.message.toLowerCase().includes('monthly_limit')) {
+        delete updates.monthly_limit;
+        const retry = await supabase
+          .from('categories')
+          .update(updates)
+          .eq('id', params.id)
+          .eq('user_id', user.id)
+          .select()
+          .single();
+        if (retry.error) {
+          return NextResponse.json({ error: retry.error.message }, { status: 500 });
+        }
+        return NextResponse.json(retry.data);
+      }
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json(category);
+    return NextResponse.json({
+      ...category,
+      monthly_limit:
+        category.monthly_limit !== null && category.monthly_limit !== undefined
+          ? Number(category.monthly_limit)
+          : null,
+    });
   } catch {
     return NextResponse.json(
       { error: 'Internal server error' },

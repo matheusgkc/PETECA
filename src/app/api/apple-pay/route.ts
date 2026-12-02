@@ -118,21 +118,27 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      const defaultCard =
+        store.wallets.find((w) => w.kind === 'credit_card') || store.wallets[0];
       const cat = store.categories.find((c) => c.id === category_id);
       const newTx: Transaction = {
         id: `tx-apple-${Date.now()}`,
+        user_id: targetUserId,
         type: 'expense',
         amount,
         description: merchant,
         merchant,
         category_id,
         category: cat,
+        wallet_id: defaultCard?.id ?? null,
+        wallet: defaultCard,
         date: brDate,
         time: brTime,
         is_fixed: false,
         is_recurring: false,
         recurrence_interval: null,
         recurrence_day: null,
+        needs_review: !auto_categorized,
         source: 'apple_pay',
         notes: notes || null,
         created_at: new Date().toISOString(),
@@ -201,22 +207,54 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const { data: transaction, error } = await supabase
+    let wallet_id: string | null = null;
+    try {
+      const { data: cardWallet } = await supabase
+        .from('wallets')
+        .select('id')
+        .eq('user_id', targetUserId)
+        .eq('kind', 'credit_card')
+        .limit(1)
+        .maybeSingle();
+      if (cardWallet?.id) {
+        wallet_id = cardWallet.id;
+      }
+    } catch {
+      wallet_id = null;
+    }
+
+    const insertPayload: Record<string, unknown> = {
+      user_id: targetUserId,
+      type: 'expense',
+      amount,
+      description: merchant,
+      merchant,
+      category_id,
+      wallet_id,
+      needs_review: !auto_categorized,
+      date: brDate,
+      time: brTime,
+      source: 'apple_pay',
+      notes: notes || null,
+    };
+
+    let { data: transaction, error } = await supabase
       .from('transactions')
-      .insert({
-        user_id: targetUserId,
-        type: 'expense',
-        amount,
-        description: merchant,
-        merchant,
-        category_id,
-        date: brDate,
-        time: brTime,
-        source: 'apple_pay',
-        notes: notes || null,
-      })
+      .insert(insertPayload)
       .select('*, category:categories(*)')
       .single();
+
+    if (error && (error.message.includes('needs_review') || error.message.includes('wallet_id'))) {
+      delete insertPayload.needs_review;
+      delete insertPayload.wallet_id;
+      const retry = await supabase
+        .from('transactions')
+        .insert(insertPayload)
+        .select('*, category:categories(*)')
+        .single();
+      transaction = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       return NextResponse.json(

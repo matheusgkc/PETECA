@@ -1,7 +1,26 @@
 -- Enable UUID extension
 create extension if not exists "uuid-ossp";
 
--- Categories table (isolated per user)
+-- Wallets / Accounts & Credit Cards (isolated per user)
+create table wallets (
+  id uuid default uuid_generate_v4() primary key,
+  user_id text not null default 'matheus',
+  name text not null,
+  kind text not null check (kind in ('checking', 'cash', 'credit_card', 'savings')) default 'checking',
+  color text not null default '#5F7A3A',
+  initial_balance decimal(12,2) not null default 0.00,
+  closing_day integer,
+  due_day integer,
+  created_at timestamptz default now()
+);
+
+insert into wallets (user_id, name, kind, color, initial_balance, closing_day, due_day) values
+  ('matheus', 'Conta Principal', 'checking', '#5F7A3A', 0.00, null, null),
+  ('matheus', 'Cartão de Crédito', 'credit_card', '#7B4A2D', 0.00, 10, 17),
+  ('julia', 'Conta Principal', 'checking', '#5F7A3A', 0.00, null, null),
+  ('julia', 'Cartão de Crédito', 'credit_card', '#7B4A2D', 0.00, 10, 17);
+
+-- Categories table (isolated per user, with optional monthly budget limit)
 create table categories (
   id uuid default uuid_generate_v4() primary key,
   user_id text not null default 'matheus',
@@ -9,6 +28,7 @@ create table categories (
   icon text not null default 'tag',
   color text not null default '#5F7A3A',
   type text not null check (type in ('income', 'expense')) default 'expense',
+  monthly_limit decimal(12,2),
   created_at timestamptz default now()
 );
 
@@ -43,7 +63,7 @@ insert into categories (user_id, name, icon, color, type) values
   ('julia', 'Freelance', 'briefcase', '#4F6D7A', 'income'),
   ('julia', 'Rendimentos', 'sprout', '#3A5A40', 'income');
 
--- Transactions table (isolated per user)
+-- Transactions table (isolated per user, with installments, wallet, shared mode & review queue)
 create table transactions (
   id uuid default uuid_generate_v4() primary key,
   user_id text not null default 'matheus',
@@ -51,6 +71,7 @@ create table transactions (
   amount decimal(12,2) not null,
   description text not null,
   category_id uuid references categories(id) on delete set null,
+  wallet_id uuid references wallets(id) on delete set null,
   merchant text,
   date date not null default current_date,
   time time default current_time,
@@ -58,6 +79,13 @@ create table transactions (
   is_recurring boolean default false,
   recurrence_interval text check (recurrence_interval in ('daily', 'weekly', 'monthly', 'yearly')),
   recurrence_day integer,
+  installment_group_id uuid,
+  installment_number integer,
+  installment_total integer,
+  is_shared boolean not null default false,
+  shared_paid_by text,
+  shared_split_ratio decimal(5,4) not null default 0.5000,
+  needs_review boolean not null default false,
   source text default 'manual' check (source in ('manual', 'apple_pay', 'recurring', 'import')),
   notes text,
   created_at timestamptz default now(),
@@ -84,6 +112,7 @@ create table recurring_templates (
   amount decimal(12,2) not null,
   description text not null,
   category_id uuid references categories(id) on delete set null,
+  wallet_id uuid references wallets(id) on delete set null,
   recurrence_interval text not null check (recurrence_interval in ('daily', 'weekly', 'monthly', 'yearly')),
   recurrence_day integer,
   next_date date not null,
@@ -91,10 +120,34 @@ create table recurring_templates (
   created_at timestamptz default now()
 );
 
--- Per-user app settings (tree goal)
+-- Savings goals / Caixinhas (isolated per user)
+create table savings_goals (
+  id uuid default uuid_generate_v4() primary key,
+  user_id text not null default 'matheus',
+  name text not null,
+  target_amount decimal(12,2) not null,
+  current_amount decimal(12,2) not null default 0.00,
+  color text not null default '#5F7A3A',
+  icon text not null default 'sprout',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+-- Shared monthly settlements (Matheus & Julia)
+create table shared_settlements (
+  id uuid default uuid_generate_v4() primary key,
+  month text not null unique,
+  from_user text not null,
+  to_user text not null,
+  amount decimal(12,2) not null,
+  settled_at timestamptz default now()
+);
+
+-- Per-user app settings (tree goal + custom password hash)
 create table app_settings (
   user_id text primary key,
   tree_goal decimal(12,2) not null default 15000.00,
+  password_hash text,
   updated_at timestamptz default now()
 );
 
@@ -103,13 +156,19 @@ insert into app_settings (user_id, tree_goal) values
   ('julia', 15000.00);
 
 -- Indexes
+create index idx_wallets_user on wallets(user_id);
 create index idx_categories_user on categories(user_id);
 create index idx_transactions_user_date on transactions(user_id, date);
 create index idx_transactions_type on transactions(type);
 create index idx_transactions_category on transactions(category_id);
+create index idx_transactions_wallet on transactions(wallet_id);
+create index idx_transactions_installment_group on transactions(installment_group_id);
+create index idx_transactions_shared on transactions(is_shared, date);
+create index idx_transactions_review on transactions(user_id, needs_review);
 create index idx_transactions_merchant on transactions(merchant);
 create index idx_merchant_categories_user_name on merchant_categories(user_id, merchant_name);
 create index idx_recurring_templates_user on recurring_templates(user_id);
+create index idx_savings_goals_user on savings_goals(user_id);
 
 -- Updated_at trigger
 create or replace function update_updated_at()
@@ -126,17 +185,25 @@ create trigger merchant_categories_updated_at before update on merchant_categori
   for each row execute function update_updated_at();
 create trigger app_settings_updated_at before update on app_settings
   for each row execute function update_updated_at();
+create trigger savings_goals_updated_at before update on savings_goals
+  for each row execute function update_updated_at();
 
 -- RLS policies
+alter table wallets enable row level security;
 alter table categories enable row level security;
 alter table transactions enable row level security;
 alter table merchant_categories enable row level security;
 alter table recurring_templates enable row level security;
+alter table savings_goals enable row level security;
+alter table shared_settlements enable row level security;
 alter table app_settings enable row level security;
 
 -- Allow access via server service role / API (user isolation enforced in API routes)
+create policy "Allow all on wallets" on wallets for all using (true) with check (true);
 create policy "Allow all on categories" on categories for all using (true) with check (true);
 create policy "Allow all on transactions" on transactions for all using (true) with check (true);
 create policy "Allow all on merchant_categories" on merchant_categories for all using (true) with check (true);
 create policy "Allow all on recurring_templates" on recurring_templates for all using (true) with check (true);
+create policy "Allow all on savings_goals" on savings_goals for all using (true) with check (true);
+create policy "Allow all on shared_settlements" on shared_settlements for all using (true) with check (true);
 create policy "Allow all on app_settings" on app_settings for all using (true) with check (true);

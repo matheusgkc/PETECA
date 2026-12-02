@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
 
     const activeTemplates = await syncAndMaterializeRecurring(user.id);
     const store = getUserStore(user.id);
+    let userCategories: Category[] = store.categories;
     let currentTransactions: Transaction[] = [];
     let prevTransactions: Transaction[] = [];
 
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest) {
       ];
     } else {
       const supabase = createServerClient();
-      const [currentRes, prevRes] = await Promise.all([
+      const [currentRes, prevRes, catsRes] = await Promise.all([
         supabase
           .from('transactions')
           .select('*, category:categories(*)')
@@ -97,7 +98,21 @@ export async function GET(request: NextRequest) {
           .eq('user_id', user.id)
           .gte('date', prevRange.startDate)
           .lte('date', prevRange.endDate),
+        supabase
+          .from('categories')
+          .select('*')
+          .eq('user_id', user.id),
       ]);
+
+      if (!catsRes.error && catsRes.data) {
+        userCategories = catsRes.data.map((c) => ({
+          ...c,
+          monthly_limit:
+            c.monthly_limit !== null && c.monthly_limit !== undefined
+              ? Number(c.monthly_limit)
+              : null,
+        }));
+      }
 
       if (currentRes.error) {
         return NextResponse.json(
@@ -199,6 +214,22 @@ export async function GET(request: NextRequest) {
         prevCategoryMap.set(catId, (prevCategoryMap.get(catId) || 0) + Number(t.amount));
       });
 
+    // Ensure budgeted expense categories also appear even if R$ 0 spent this month
+    for (const cat of userCategories) {
+      if (
+        cat.type === 'expense' &&
+        cat.monthly_limit &&
+        Number(cat.monthly_limit) > 0 &&
+        !categoryMap.has(cat.id)
+      ) {
+        categoryMap.set(cat.id, {
+          category: cat,
+          total: 0,
+          count: 0,
+        });
+      }
+    }
+
     const byCategory: CategorySummary[] = Array.from(categoryMap.entries())
       .map(([catId, item]) => {
         const previousTotal = prevCategoryMap.get(catId) || 0;
@@ -206,6 +237,11 @@ export async function GET(request: NextRequest) {
           totalExpense > 0
             ? Math.round((item.total / totalExpense) * 10000) / 100
             : 0;
+        const limitRaw = item.category.monthly_limit;
+        const monthlyLimit =
+          limitRaw !== null && limitRaw !== undefined && Number(limitRaw) > 0
+            ? Number(limitRaw)
+            : null;
         return {
           category: item.category,
           total: item.total,
@@ -213,6 +249,7 @@ export async function GET(request: NextRequest) {
           count: item.count,
           previousTotal,
           change: calcChange(item.total, previousTotal),
+          monthlyLimit,
         };
       })
       .sort((a, b) => b.total - a.total);

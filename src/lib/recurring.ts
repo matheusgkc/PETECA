@@ -45,7 +45,7 @@ export function calculateNextDate(
     }
     case 'monthly':
     default: {
-      const nextMonthTotal = m; // 1-based m -> 0-based m is next month
+      const nextMonthTotal = m;
       const targetYear = y + Math.floor(nextMonthTotal / 12);
       const targetMonth = (nextMonthTotal % 12) + 1;
       const targetDay = Math.min(
@@ -65,11 +65,6 @@ function txDayKey(description: string, type: string, date: string): string {
   return `${type}::${description.trim().toLowerCase()}::${date}`;
 }
 
-/**
- * Ensures every recurring transaction has a matching recurring_template
- * and materializes any due active templates whose next_date <= today.
- * Returns the user's current active recurring templates.
- */
 export async function syncAndMaterializeRecurring(
   userId: UserId
 ): Promise<RecurringTemplate[]> {
@@ -85,7 +80,6 @@ export async function syncAndMaterializeRecurring(
       )
     );
 
-    // 1. Backfill missing templates from existing recurring transactions
     const recurringGroups = new Map<string, Transaction[]>();
     for (const tx of store.transactions) {
       if (!tx.is_recurring) continue;
@@ -111,6 +105,7 @@ export async function syncAndMaterializeRecurring(
         description: latest.description,
         category_id: latest.category_id,
         category: cat,
+        wallet_id: latest.wallet_id ?? null,
         recurrence_interval: interval,
         recurrence_day: recDay,
         next_date: calculateNextDate(latest.date, interval, recDay),
@@ -121,7 +116,6 @@ export async function syncAndMaterializeRecurring(
       dirty = true;
     }
 
-    // 2. Materialize any due active templates up to today
     const existingKeys = new Set(
       store.transactions.map((t) => txDayKey(t.description, t.type, t.date))
     );
@@ -136,6 +130,9 @@ export async function syncAndMaterializeRecurring(
           const cat =
             tpl.category ||
             store.categories.find((c) => c.id === tpl.category_id);
+          const wallet = tpl.wallet_id
+            ? store.wallets.find((w) => w.id === tpl.wallet_id)
+            : undefined;
           store.transactions.unshift({
             id: `tx-rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             type: tpl.type,
@@ -143,6 +140,8 @@ export async function syncAndMaterializeRecurring(
             description: tpl.description,
             category_id: tpl.category_id,
             category: cat,
+            wallet_id: tpl.wallet_id ?? null,
+            wallet,
             merchant: null,
             date: tpl.next_date,
             time: '08:00:00',
@@ -173,7 +172,6 @@ export async function syncAndMaterializeRecurring(
     return store.recurringTemplates.filter((t) => t.is_active);
   }
 
-  // Supabase mode
   const supabase = createServerClient();
 
   const [tplRes, recTxRes] = await Promise.all([
@@ -209,7 +207,6 @@ export async function syncAndMaterializeRecurring(
     )
   );
 
-  // 1. Backfill missing templates from recurring transactions created in DB/app
   const recurringGroups = new Map<string, Transaction[]>();
   for (const tx of recurringTxs) {
     const key = normalizeKey(tx.description, tx.type, tx.recurrence_interval);
@@ -225,21 +222,34 @@ export async function syncAndMaterializeRecurring(
     const recDay = latest.recurrence_day ?? Number(latest.date.split('-')[2]);
     const nextDate = calculateNextDate(latest.date, interval, recDay);
 
-    const { data: insertedTpl } = await supabase
+    const insertPayload: Record<string, unknown> = {
+      user_id: userId,
+      type: latest.type,
+      amount: latest.amount,
+      description: latest.description,
+      category_id: latest.category_id || null,
+      wallet_id: latest.wallet_id || null,
+      recurrence_interval: interval,
+      recurrence_day: recDay,
+      next_date: nextDate,
+      is_active: true,
+    };
+
+    let { data: insertedTpl, error: insTplErr } = await supabase
       .from('recurring_templates')
-      .insert({
-        user_id: userId,
-        type: latest.type,
-        amount: latest.amount,
-        description: latest.description,
-        category_id: latest.category_id || null,
-        recurrence_interval: interval,
-        recurrence_day: recDay,
-        next_date: nextDate,
-        is_active: true,
-      })
+      .insert(insertPayload)
       .select('*, category:categories(*)')
       .single();
+
+    if (insTplErr && insTplErr.message.toLowerCase().includes('wallet_id')) {
+      delete insertPayload.wallet_id;
+      const retry = await supabase
+        .from('recurring_templates')
+        .insert(insertPayload)
+        .select('*, category:categories(*)')
+        .single();
+      insertedTpl = retry.data;
+    }
 
     if (insertedTpl) {
       templates.push({ ...insertedTpl, amount: Number(insertedTpl.amount) });
@@ -247,7 +257,6 @@ export async function syncAndMaterializeRecurring(
     }
   }
 
-  // 2. Materialize due active templates up to today
   const existingKeys = new Set(
     recurringTxs.map((t) => txDayKey(t.description, t.type, t.date))
   );
@@ -262,12 +271,13 @@ export async function syncAndMaterializeRecurring(
       guard++;
       const k = txDayKey(tpl.description, tpl.type, cursor);
       if (!existingKeys.has(k)) {
-        const { error: insErr } = await supabase.from('transactions').insert({
+        const txPayload: Record<string, unknown> = {
           user_id: userId,
           type: tpl.type,
           amount: tpl.amount,
           description: tpl.description,
           category_id: tpl.category_id || null,
+          wallet_id: tpl.wallet_id || null,
           date: cursor,
           time: '08:00:00',
           is_fixed: tpl.type === 'expense',
@@ -276,7 +286,13 @@ export async function syncAndMaterializeRecurring(
           recurrence_day: tpl.recurrence_day,
           source: 'recurring',
           notes: 'Lançamento recorrente',
-        });
+        };
+        let { error: insErr } = await supabase.from('transactions').insert(txPayload);
+        if (insErr && insErr.message.toLowerCase().includes('wallet_id')) {
+          delete txPayload.wallet_id;
+          const retry = await supabase.from('transactions').insert(txPayload);
+          insErr = retry.error;
+        }
         if (!insErr) {
           existingKeys.add(k);
         }
@@ -302,11 +318,6 @@ export async function syncAndMaterializeRecurring(
   return templates.filter((t) => t.is_active);
 }
 
-/**
- * Generates virtual future recurring transactions within [startDate, endDate]
- * for dates strictly after today so future months reflect upcoming recurring items
- * without prematurely adding unearned income into today's accumulated balance.
- */
 export function projectRecurringForPeriod(
   activeTemplates: RecurringTemplate[],
   existingTransactions: Transaction[],
@@ -350,6 +361,7 @@ export function projectRecurringForPeriod(
             description: tpl.description,
             category_id: tpl.category_id,
             category: tpl.category as Category | undefined,
+            wallet_id: tpl.wallet_id ?? null,
             merchant: null,
             date: cursor,
             time: '08:00:00',
@@ -383,6 +395,7 @@ export async function registerRecurringTemplateForTransaction(
     amount: number;
     description: string;
     category_id: string | null;
+    wallet_id?: string | null;
     date: string;
     recurrence_interval: 'daily' | 'weekly' | 'monthly' | 'yearly';
   }
@@ -403,6 +416,7 @@ export async function registerRecurringTemplateForTransaction(
       existing.amount = Number(tx.amount);
       existing.category_id = tx.category_id || '';
       existing.category = store.categories.find((c) => c.id === tx.category_id);
+      existing.wallet_id = tx.wallet_id ?? existing.wallet_id ?? null;
       existing.is_active = true;
       if (nextDate > existing.next_date) {
         existing.next_date = nextDate;
@@ -415,6 +429,7 @@ export async function registerRecurringTemplateForTransaction(
         description: tx.description,
         category_id: tx.category_id || '',
         category: store.categories.find((c) => c.id === tx.category_id),
+        wallet_id: tx.wallet_id ?? null,
         recurrence_interval: tx.recurrence_interval,
         recurrence_day: recDay,
         next_date: nextDate,
@@ -437,28 +452,44 @@ export async function registerRecurringTemplateForTransaction(
 
   if (existingList && existingList.length > 0) {
     const target = existingList[0];
-    await supabase
+    const updPayload: Record<string, unknown> = {
+      amount: tx.amount,
+      category_id: tx.category_id || null,
+      wallet_id: tx.wallet_id || null,
+      is_active: true,
+      next_date: nextDate > target.next_date ? nextDate : target.next_date,
+    };
+    const { error } = await supabase
       .from('recurring_templates')
-      .update({
-        amount: tx.amount,
-        category_id: tx.category_id || null,
-        is_active: true,
-        next_date: nextDate > target.next_date ? nextDate : target.next_date,
-      })
+      .update(updPayload)
       .eq('id', target.id)
       .eq('user_id', userId);
+    if (error && error.message.toLowerCase().includes('wallet_id')) {
+      delete updPayload.wallet_id;
+      await supabase
+        .from('recurring_templates')
+        .update(updPayload)
+        .eq('id', target.id)
+        .eq('user_id', userId);
+    }
   } else {
-    await supabase.from('recurring_templates').insert({
+    const insPayload: Record<string, unknown> = {
       user_id: userId,
       type: tx.type,
       amount: tx.amount,
       description: tx.description,
       category_id: tx.category_id || null,
+      wallet_id: tx.wallet_id || null,
       recurrence_interval: tx.recurrence_interval,
       recurrence_day: recDay,
       next_date: nextDate,
       is_active: true,
-    });
+    };
+    const { error } = await supabase.from('recurring_templates').insert(insPayload);
+    if (error && error.message.toLowerCase().includes('wallet_id')) {
+      delete insPayload.wallet_id;
+      await supabase.from('recurring_templates').insert(insPayload);
+    }
   }
 }
 
@@ -499,6 +530,104 @@ export async function deactivateMatchingRecurringTemplate(
     q = q.eq('recurrence_interval', tx.recurrence_interval);
   }
   await q;
+}
+
+/**
+ * Deletes a recurring series across ALL months (removes template + all matching recurring transactions).
+ */
+export async function deleteRecurringSeries(
+  userId: UserId,
+  opts: {
+    templateId?: string;
+    type?: 'income' | 'expense';
+    description?: string;
+    recurrence_interval?: string | null;
+  }
+): Promise<void> {
+  let targetType = opts.type;
+  let targetDesc = opts.description?.trim();
+  let targetInterval = opts.recurrence_interval;
+
+  if (!isSupabaseConfigured()) {
+    const store = getUserStore(userId);
+    if (opts.templateId) {
+      const tpl = store.recurringTemplates.find((t) => t.id === opts.templateId);
+      if (tpl) {
+        targetType = tpl.type;
+        targetDesc = tpl.description.trim();
+        targetInterval = tpl.recurrence_interval;
+      }
+      store.recurringTemplates = store.recurringTemplates.filter(
+        (t) => t.id !== opts.templateId
+      );
+    }
+
+    if (targetType && targetDesc) {
+      const lowerDesc = targetDesc.toLowerCase();
+      store.recurringTemplates = store.recurringTemplates.filter(
+        (t) =>
+          !(
+            t.type === targetType &&
+            t.description.trim().toLowerCase() === lowerDesc &&
+            (!targetInterval || t.recurrence_interval === targetInterval)
+          )
+      );
+      store.transactions = store.transactions.filter(
+        (t) =>
+          !(
+            t.is_recurring &&
+            t.type === targetType &&
+            t.description.trim().toLowerCase() === lowerDesc
+          )
+      );
+    }
+    saveUserStores();
+    return;
+  }
+
+  const supabase = createServerClient();
+
+  if (opts.templateId) {
+    const { data: tpl } = await supabase
+      .from('recurring_templates')
+      .select('id, type, description, recurrence_interval')
+      .eq('id', opts.templateId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (tpl) {
+      targetType = tpl.type;
+      targetDesc = tpl.description.trim();
+      targetInterval = tpl.recurrence_interval;
+    }
+
+    await supabase
+      .from('recurring_templates')
+      .delete()
+      .eq('id', opts.templateId)
+      .eq('user_id', userId);
+  }
+
+  if (targetType && targetDesc) {
+    let tplDel = supabase
+      .from('recurring_templates')
+      .delete()
+      .eq('user_id', userId)
+      .eq('type', targetType)
+      .ilike('description', targetDesc);
+    if (targetInterval) {
+      tplDel = tplDel.eq('recurrence_interval', targetInterval);
+    }
+    await tplDel;
+
+    await supabase
+      .from('transactions')
+      .delete()
+      .eq('user_id', userId)
+      .eq('is_recurring', true)
+      .eq('type', targetType)
+      .ilike('description', targetDesc);
+  }
 }
 
 export async function processRecurringForUser(userId: UserId) {

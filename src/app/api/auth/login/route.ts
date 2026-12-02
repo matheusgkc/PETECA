@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  authenticateUser,
   createSessionToken,
+  getUserById,
+  normalizeUserId,
   PERSISTENT_SESSION_TTL_SECONDS,
   SESSION_COOKIE_NAME,
+  verifyPassword,
 } from '@/lib/auth';
+import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
+import { getUserStore } from '@/lib/mock-data';
 
 const FUNNY_LOGIN_ERRORS = [
   'Ops, essa senha caiu fora da quadra! A peteca não passou.',
@@ -21,14 +25,34 @@ export async function POST(request: NextRequest) {
     const password = typeof body?.password === 'string' ? body.password : '';
     const rememberMe = Boolean(body?.rememberMe);
 
-    const user = authenticateUser(username, password);
-    if (!user) {
+    const uid = normalizeUserId(username);
+    const user = uid ? getUserById(uid) : null;
+
+    let valid = false;
+    if (uid && user) {
+      let storedHash: string | null | undefined = null;
+      if (!isSupabaseConfigured()) {
+        storedHash = getUserStore(uid).passwordHash ?? null;
+      } else {
+        try {
+          const supabase = createServerClient();
+          const { data } = await supabase
+            .from('app_settings')
+            .select('password_hash')
+            .eq('user_id', uid)
+            .maybeSingle();
+          storedHash = data?.password_hash ?? null;
+        } catch {
+          storedHash = null;
+        }
+      }
+      valid = await verifyPassword(password, storedHash, uid);
+    }
+
+    if (!valid || !user) {
       const message =
         FUNNY_LOGIN_ERRORS[Math.floor(Math.random() * FUNNY_LOGIN_ERRORS.length)];
-      return NextResponse.json(
-        { error: message },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: message }, { status: 401 });
     }
 
     const token = await createSessionToken(user.id, rememberMe);

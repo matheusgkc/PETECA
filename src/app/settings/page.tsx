@@ -13,8 +13,12 @@ import {
   RefreshCw,
   LogOut,
   User,
+  Lock,
+  CreditCard,
+  Wallet as WalletIcon,
+  AlertTriangle,
 } from 'lucide-react';
-import { Category, RecurringTemplate } from '@/lib/types';
+import { Category, RecurringTemplate, Wallet, WalletKind } from '@/lib/types';
 import { formatCurrency } from '@/lib/utils';
 import CategoryIcon, {
   CATEGORY_ICON_OPTIONS,
@@ -34,21 +38,56 @@ const NATURE_SWATCHES = [
   '#6B705C',
 ];
 
+const WALLET_KIND_LABELS: Record<WalletKind, string> = {
+  checking: 'Conta corrente',
+  credit_card: 'Cartão de crédito',
+  cash: 'Dinheiro',
+  savings: 'Reserva / Poupança',
+};
+
 export default function SettingsPage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<{ id: string; displayName: string } | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  // Password change
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordMsg, setPasswordMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Wallets
+  const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [showWalletForm, setShowWalletForm] = useState(false);
+  const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
+  const [walletName, setWalletName] = useState('');
+  const [walletKind, setWalletKind] = useState<WalletKind>('checking');
+  const [walletColor, setWalletColor] = useState('#5F7A3A');
+  const [walletInitial, setWalletInitial] = useState('0');
+  const [walletClosingDay, setWalletClosingDay] = useState('10');
+  const [walletDueDay, setWalletDueDay] = useState('17');
+  const [confirmDeleteWalletId, setConfirmDeleteWalletId] = useState<string | null>(null);
+
+  // Categories
   const [categories, setCategories] = useState<Category[]>([]);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryIcon, setNewCategoryIcon] = useState('utensils');
   const [newCategoryColor, setNewCategoryColor] = useState('#5F7A3A');
   const [newCategoryType, setNewCategoryType] = useState<'income' | 'expense'>('expense');
+  const [newCategoryLimit, setNewCategoryLimit] = useState('');
   const [showCategoryForm, setShowCategoryForm] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // Recurring templates
   const [templates, setTemplates] = useState<RecurringTemplate[]>([]);
+  const [editingTemplate, setEditingTemplate] = useState<RecurringTemplate | null>(null);
+  const [tplDescription, setTplDescription] = useState('');
+  const [tplAmount, setTplAmount] = useState('');
+  const [tplInterval, setTplInterval] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('monthly');
+  const [tplDay, setTplDay] = useState('1');
+  const [confirmDeleteTplId, setConfirmDeleteTplId] = useState<string | null>(null);
 
   const [apiKey, setApiKey] = useState('');
   const [applePayConfigured, setApplePayConfigured] = useState(false);
@@ -60,6 +99,18 @@ export default function SettingsPage() {
   const [goalInput, setGoalInput] = useState('15000');
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalSavedMsg, setGoalSavedMsg] = useState<string | null>(null);
+
+  const fetchWallets = useCallback(async () => {
+    try {
+      const res = await fetch('/api/wallets');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) setWallets(data);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -123,12 +174,13 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    fetchWallets();
     fetchCategories();
     fetchTemplates();
     fetchApiKey();
     fetchGoal();
     fetchCurrentUser();
-  }, [fetchCategories, fetchTemplates, fetchApiKey, fetchGoal, fetchCurrentUser]);
+  }, [fetchWallets, fetchCategories, fetchTemplates, fetchApiKey, fetchGoal, fetchCurrentUser]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -139,6 +191,93 @@ export default function SettingsPage() {
     } finally {
       setLoggingOut(false);
     }
+  };
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPassword(true);
+    setPasswordMsg(null);
+    try {
+      const res = await fetch('/api/settings/password', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setPasswordMsg({ ok: false, text: data?.error || 'Erro ao alterar senha.' });
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setPasswordMsg({ ok: true, text: 'Senha alterada com sucesso.' });
+      setTimeout(() => {
+        setShowPasswordForm(false);
+        setPasswordMsg(null);
+      }, 2000);
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const resetWalletForm = () => {
+    setEditingWallet(null);
+    setWalletName('');
+    setWalletKind('checking');
+    setWalletColor('#5F7A3A');
+    setWalletInitial('0');
+    setWalletClosingDay('10');
+    setWalletDueDay('17');
+    setShowWalletForm(false);
+  };
+
+  const handleSaveWallet = async () => {
+    if (!walletName.trim()) return;
+    const body = {
+      name: walletName.trim(),
+      kind: walletKind,
+      color: walletColor,
+      initial_balance: parseFloat(walletInitial.replace(',', '.')) || 0,
+      closing_day: walletKind === 'credit_card' ? parseInt(walletClosingDay, 10) || 10 : null,
+      due_day: walletKind === 'credit_card' ? parseInt(walletDueDay, 10) || 17 : null,
+    };
+    if (editingWallet) {
+      await fetch(`/api/wallets/${editingWallet.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } else {
+      await fetch('/api/wallets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+    resetWalletForm();
+    fetchWallets();
+  };
+
+  const handleEditWallet = (w: Wallet) => {
+    setEditingWallet(w);
+    setWalletName(w.name);
+    setWalletKind(w.kind);
+    setWalletColor(w.color);
+    setWalletInitial(String(w.initial_balance ?? 0));
+    setWalletClosingDay(String(w.closing_day ?? 10));
+    setWalletDueDay(String(w.due_day ?? 17));
+    setShowWalletForm(true);
+    setConfirmDeleteWalletId(null);
+  };
+
+  const handleDeleteWallet = async (id: string) => {
+    if (confirmDeleteWalletId !== id) {
+      setConfirmDeleteWalletId(id);
+      return;
+    }
+    await fetch(`/api/wallets/${id}`, { method: 'DELETE' });
+    setConfirmDeleteWalletId(null);
+    fetchWallets();
   };
 
   const handleSaveGoal = async () => {
@@ -170,11 +309,16 @@ export default function SettingsPage() {
   };
 
   const handleSaveCategory = async () => {
+    const parsedLimit = parseFloat(newCategoryLimit.replace(',', '.'));
     const body = {
       name: newCategoryName.trim(),
       icon: newCategoryIcon,
       color: newCategoryColor,
       type: newCategoryType,
+      monthly_limit:
+        newCategoryType === 'expense' && Number.isFinite(parsedLimit) && parsedLimit > 0
+          ? parsedLimit
+          : null,
     };
 
     try {
@@ -204,6 +348,11 @@ export default function SettingsPage() {
     setNewCategoryIcon(resolveCategoryIconKey(cat.icon));
     setNewCategoryColor(cat.color);
     setNewCategoryType(cat.type);
+    setNewCategoryLimit(
+      cat.monthly_limit && Number(cat.monthly_limit) > 0
+        ? String(cat.monthly_limit)
+        : ''
+    );
     setShowCategoryForm(true);
     setConfirmDeleteId(null);
   };
@@ -228,6 +377,7 @@ export default function SettingsPage() {
     setNewCategoryIcon('utensils');
     setNewCategoryColor('#5F7A3A');
     setNewCategoryType('expense');
+    setNewCategoryLimit('');
     setShowCategoryForm(false);
   };
 
@@ -242,6 +392,40 @@ export default function SettingsPage() {
     } catch (err) {
       console.error('Erro ao atualizar recorrente:', err);
     }
+  };
+
+  const handleEditTemplate = (tpl: RecurringTemplate) => {
+    setEditingTemplate(tpl);
+    setTplDescription(tpl.description);
+    setTplAmount(String(tpl.amount));
+    setTplInterval(tpl.recurrence_interval);
+    setTplDay(String(tpl.recurrence_day ?? 1));
+    setConfirmDeleteTplId(null);
+  };
+
+  const handleSaveTemplate = async () => {
+    if (!editingTemplate || !tplDescription.trim()) return;
+    const amt = parseFloat(tplAmount.replace(',', '.'));
+    if (!Number.isFinite(amt) || amt <= 0) return;
+
+    await fetch(`/api/recurring/${editingTemplate.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        description: tplDescription.trim(),
+        amount: amt,
+        recurrence_interval: tplInterval,
+        recurrence_day: parseInt(tplDay, 10) || 1,
+      }),
+    });
+    setEditingTemplate(null);
+    fetchTemplates();
+  };
+
+  const handleDeleteTemplateAll = async (tplId: string) => {
+    await fetch(`/api/recurring/${tplId}?scope=all`, { method: 'DELETE' });
+    setConfirmDeleteTplId(null);
+    fetchTemplates();
   };
 
   const handleCopy = async (text: string, field: 'url' | 'key') => {
@@ -305,27 +489,76 @@ export default function SettingsPage() {
         <h2 className="text-stone text-xs font-medium uppercase tracking-wider px-1">
           Conta
         </h2>
-        <div className="bg-cream border border-pebble rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-moss/15 text-moss flex items-center justify-center shrink-0">
-              <User size={18} strokeWidth={1.8} />
+        <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-moss/15 text-moss flex items-center justify-center shrink-0">
+                <User size={18} strokeWidth={1.8} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-bark truncate">
+                  {currentUser?.displayName || 'Carregando...'}
+                </p>
+                <p className="text-[11px] text-stone">Dados isolados nesta conta</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-bark truncate">
-                {currentUser?.displayName || 'Carregando...'}
-              </p>
-              <p className="text-[11px] text-stone">Dados isolados nesta conta</p>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordForm((v) => !v);
+                  setPasswordMsg(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-sand hover:bg-pebble/50 border border-pebble rounded-xl text-xs font-medium text-bark transition-colors"
+              >
+                <Lock size={13} strokeWidth={1.8} />
+                <span>Senha</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={loggingOut}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-sand hover:bg-clay hover:text-white border border-pebble rounded-xl text-xs font-medium text-bark transition-colors disabled:opacity-50"
+              >
+                <LogOut size={14} strokeWidth={1.8} />
+                <span>{loggingOut ? 'Saindo...' : 'Sair'}</span>
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-sand hover:bg-clay hover:text-white border border-pebble rounded-xl text-xs font-medium text-bark transition-colors disabled:opacity-50 shrink-0"
-          >
-            <LogOut size={14} strokeWidth={1.8} />
-            <span>{loggingOut ? 'Saindo...' : 'Sair'}</span>
-          </button>
+
+          {showPasswordForm && (
+            <form onSubmit={handleSavePassword} className="pt-3 border-t border-pebble space-y-2.5">
+              <input
+                type="password"
+                placeholder="Senha atual"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                required
+                className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+              />
+              <input
+                type="password"
+                placeholder="Nova senha (mín. 4 caracteres)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                minLength={4}
+                required
+                className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+              />
+              {passwordMsg && (
+                <p className={`text-xs font-medium ${passwordMsg.ok ? 'text-moss' : 'text-clay'}`}>
+                  {passwordMsg.text}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="w-full py-2.5 rounded-xl bg-bark hover:bg-soil text-cream text-xs font-medium disabled:opacity-50"
+              >
+                {savingPassword ? 'Salvando...' : 'Atualizar senha'}
+              </button>
+            </form>
+          )}
         </div>
       </section>
 
@@ -368,11 +601,195 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      {/* Contas e Cartões */}
+      <section id="wallets" className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-stone text-xs font-medium uppercase tracking-wider">
+            Contas e cartões
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              resetWalletForm();
+              setShowWalletForm(true);
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-bark hover:bg-soil text-cream text-xs font-medium transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.2} />
+            <span>Nova</span>
+          </button>
+        </div>
+
+        {showWalletForm && (
+          <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
+            <h3 className="text-xs font-semibold text-bark">
+              {editingWallet ? 'Editar conta' : 'Nova conta / cartão'}
+            </h3>
+            <input
+              type="text"
+              placeholder="Nome (ex.: Nubank, Carteira)"
+              value={walletName}
+              onChange={(e) => setWalletName(e.target.value)}
+              className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={walletKind}
+                onChange={(e) => setWalletKind(e.target.value as WalletKind)}
+                className="min-w-0 px-3 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
+              >
+                <option value="checking">Conta corrente</option>
+                <option value="credit_card">Cartão de crédito</option>
+                <option value="cash">Dinheiro</option>
+                <option value="savings">Reserva</option>
+              </select>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                placeholder="Saldo inicial"
+                value={walletInitial}
+                onChange={(e) => setWalletInitial(e.target.value)}
+                className="min-w-0 px-3 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark focus:outline-none focus:border-bark tabular-nums"
+              />
+            </div>
+
+            {walletKind === 'credit_card' && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] text-stone block mb-1">Dia fechamento</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={walletClosingDay}
+                    onChange={(e) => setWalletClosingDay(e.target.value)}
+                    className="w-full min-w-0 px-3 py-2 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-stone block mb-1">Dia vencimento</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={walletDueDay}
+                    onChange={(e) => setWalletDueDay(e.target.value)}
+                    className="w-full min-w-0 px-3 py-2 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {NATURE_SWATCHES.map((swatch) => (
+                <button
+                  key={`w-${swatch}`}
+                  type="button"
+                  onClick={() => setWalletColor(swatch)}
+                  className={`w-6 h-6 rounded-full transition-transform ${
+                    walletColor.toLowerCase() === swatch.toLowerCase()
+                      ? 'ring-2 ring-bark ring-offset-2 ring-offset-cream scale-110'
+                      : ''
+                  }`}
+                  style={{ backgroundColor: swatch }}
+                  aria-label={`Cor ${swatch}`}
+                />
+              ))}
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleSaveWallet}
+                disabled={!walletName.trim()}
+                className="flex-1 py-2.5 bg-moss hover:bg-bark text-white font-medium rounded-xl text-xs transition-colors disabled:opacity-50"
+              >
+                {editingWallet ? 'Salvar' : 'Adicionar'}
+              </button>
+              <button
+                type="button"
+                onClick={resetWalletForm}
+                className="px-4 py-2.5 bg-sand hover:bg-pebble/50 text-stone hover:text-bark rounded-xl text-xs font-medium transition-colors"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden">
+          {wallets.map((w) => (
+            <div key={w.id} className="flex items-center justify-between px-4 py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-white"
+                  style={{ backgroundColor: w.color }}
+                >
+                  {w.kind === 'credit_card' ? (
+                    <CreditCard size={15} strokeWidth={1.9} />
+                  ) : (
+                    <WalletIcon size={15} strokeWidth={1.9} />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-bark truncate">{w.name}</p>
+                  <p className="text-[11px] text-stone">
+                    {WALLET_KIND_LABELS[w.kind]}
+                    {w.kind === 'credit_card' && w.due_day ? ` • Vence dia ${w.due_day}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {confirmDeleteWalletId === w.id ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWallet(w.id)}
+                      className="px-2.5 py-1 rounded-lg bg-clay text-white text-[11px] font-medium"
+                    >
+                      Excluir
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteWalletId(null)}
+                      className="px-2 py-1 rounded-lg bg-sand text-stone text-[11px] font-medium"
+                    >
+                      Não
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleEditWallet(w)}
+                      className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-bark transition-colors"
+                      aria-label={`Editar ${w.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWallet(w.id)}
+                      className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-clay transition-colors"
+                      aria-label={`Excluir ${w.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Categorias */}
       <section className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-stone text-xs font-medium uppercase tracking-wider">
-            Categorias
+            Categorias e limites
           </h2>
           <button
             type="button"
@@ -399,6 +816,18 @@ export default function SettingsPage() {
               onChange={(e) => setNewCategoryName(e.target.value)}
               className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
             />
+            {newCategoryType === 'expense' && (
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                placeholder="Limite mensal opcional (R$)"
+                value={newCategoryLimit}
+                onChange={(e) => setNewCategoryLimit(e.target.value)}
+                className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
+              />
+            )}
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {NATURE_SWATCHES.map((swatch) => (
@@ -427,7 +856,7 @@ export default function SettingsPage() {
                 <select
                   value={newCategoryType}
                   onChange={(e) => setNewCategoryType(e.target.value as 'income' | 'expense')}
-                  className="flex-1 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-sm text-bark focus:outline-none focus:border-bark"
+                  className="flex-1 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
                 >
                   <option value="expense">Despesa</option>
                   <option value="income">Receita</option>
@@ -493,8 +922,11 @@ export default function SettingsPage() {
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-bark truncate">{cat.name}</p>
-                  <p className="text-[11px] text-stone">
+                  <p className="text-[11px] text-stone tabular-nums">
                     {cat.type === 'income' ? 'Receita' : 'Despesa'}
+                    {cat.monthly_limit && Number(cat.monthly_limit) > 0
+                      ? ` • Limite ${formatCurrency(Number(cat.monthly_limit), true)}/mês`
+                      : ''}
                   </p>
                 </div>
               </div>
@@ -548,6 +980,68 @@ export default function SettingsPage() {
         <h2 className="text-stone text-xs font-medium uppercase tracking-wider px-1">
           Lançamentos recorrentes
         </h2>
+
+        {editingTemplate && (
+          <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
+            <h3 className="text-xs font-semibold text-bark">Editar recorrência</h3>
+            <input
+              type="text"
+              value={tplDescription}
+              onChange={(e) => setTplDescription(e.target.value)}
+              placeholder="Descrição"
+              className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                value={tplAmount}
+                onChange={(e) => setTplAmount(e.target.value)}
+                placeholder="Valor"
+                className="min-w-0 px-3 py-2 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark tabular-nums"
+              />
+              <select
+                value={tplInterval}
+                onChange={(e) =>
+                  setTplInterval(e.target.value as 'daily' | 'weekly' | 'monthly' | 'yearly')
+                }
+                className="min-w-0 px-2.5 py-2 bg-sand border border-pebble rounded-xl text-base sm:text-xs text-bark"
+              >
+                <option value="daily">Diário</option>
+                <option value="weekly">Semanal</option>
+                <option value="monthly">Mensal</option>
+                <option value="yearly">Anual</option>
+              </select>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={tplDay}
+                onChange={(e) => setTplDay(e.target.value)}
+                placeholder="Dia"
+                className="min-w-0 px-3 py-2 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark tabular-nums"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleSaveTemplate}
+                className="flex-1 py-2.5 bg-moss hover:bg-bark text-white font-medium rounded-xl text-xs"
+              >
+                Salvar recorrência
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingTemplate(null)}
+                className="px-4 py-2.5 bg-sand text-stone hover:text-bark rounded-xl text-xs font-medium"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
         {templates.length === 0 ? (
           <div className="bg-cream border border-pebble rounded-2xl p-5 text-center">
             <p className="text-xs text-stone">Nenhum lançamento recorrente</p>
@@ -555,38 +1049,84 @@ export default function SettingsPage() {
         ) : (
           <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden">
             {templates.map((tpl) => (
-              <div
-                key={tpl.id}
-                className="flex items-center justify-between px-4 py-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className="w-3 h-3 rounded-full shrink-0"
-                    style={{ backgroundColor: tpl.category?.color || '#9C8B7A' }}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-bark truncate">{tpl.description}</p>
-                    <p className="text-[11px] text-stone tabular-nums">
-                      {formatCurrency(tpl.amount, true)} • {intervalLabels[tpl.recurrence_interval]}
-                    </p>
+              <div key={tpl.id} className="px-4 py-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{ backgroundColor: tpl.category?.color || '#9C8B7A' }}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-bark truncate">{tpl.description}</p>
+                      <p className="text-[11px] text-stone tabular-nums">
+                        {formatCurrency(tpl.amount, true)} • {intervalLabels[tpl.recurrence_interval]}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleEditTemplate(tpl)}
+                      className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-bark"
+                      aria-label={`Editar ${tpl.description}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDeleteTplId(confirmDeleteTplId === tpl.id ? null : tpl.id)
+                      }
+                      className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-clay"
+                      aria-label={`Excluir ${tpl.description}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTemplate(tpl)}
+                      role="switch"
+                      aria-checked={tpl.is_active}
+                      className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                        tpl.is_active ? 'bg-moss' : 'bg-pebble'
+                      }`}
+                    >
+                      <div
+                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                          tpl.is_active ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleTemplate(tpl)}
-                  role="switch"
-                  aria-checked={tpl.is_active}
-                  className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
-                    tpl.is_active ? 'bg-moss' : 'bg-pebble'
-                  }`}
-                >
-                  <div
-                    className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-                      tpl.is_active ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
+                {confirmDeleteTplId === tpl.id && (
+                  <div className="bg-clay/10 border border-clay/35 rounded-xl p-3 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={14} className="text-clay shrink-0 mt-0.5" />
+                      <p className="text-xs text-bark leading-relaxed">
+                        Atenção: ao remover esta recorrência, ela será excluída deste e de todos os outros meses também.
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplateAll(tpl.id)}
+                        className="flex-1 py-2 rounded-lg bg-clay text-white text-xs font-medium"
+                      >
+                        Excluir de todos os meses
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTplId(null)}
+                        className="px-3 py-2 rounded-lg bg-cream border border-pebble text-stone text-xs font-medium"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>

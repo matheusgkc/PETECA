@@ -1,8 +1,17 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
-import type { Transaction, TransactionFormData, Category } from '@/lib/types';
+import {
+  X,
+  ChevronDown,
+  ChevronUp,
+  Trash2,
+  AlertTriangle,
+  Users,
+  Wallet as WalletIcon,
+} from 'lucide-react';
+import type { Transaction, TransactionFormData, Category, Wallet } from '@/lib/types';
+import { formatCurrency } from '@/lib/utils';
 import BranchIcon from './BranchIcon';
 import CategoryIcon from './CategoryIcon';
 
@@ -13,8 +22,11 @@ interface TransactionModalProps {
   onSaved?: () => void;
   transaction?: Transaction;
   categories?: Category[];
+  wallets?: Wallet[];
   type?: 'income' | 'expense';
 }
+
+type FrequencyMode = 'single' | 'installment' | 'recurring';
 
 export default function TransactionModal({
   isOpen,
@@ -23,27 +35,50 @@ export default function TransactionModal({
   onSaved,
   transaction,
   categories: providedCategories,
+  wallets: providedWallets,
   type: initialType = 'expense',
 }: TransactionModalProps) {
   const [fetchedCategories, setFetchedCategories] = useState<Category[]>([]);
+  const [fetchedWallets, setFetchedWallets] = useState<Wallet[]>([]);
   const categories = providedCategories ?? fetchedCategories;
+  const wallets = providedWallets ?? fetchedWallets;
 
   const [type, setType] = useState<'income' | 'expense'>(transaction?.type ?? initialType);
   const [amount, setAmount] = useState(transaction?.amount?.toString() ?? '');
   const [description, setDescription] = useState(transaction?.description ?? '');
   const [categoryId, setCategoryId] = useState(transaction?.category_id ?? '');
+  const [walletId, setWalletId] = useState(transaction?.wallet_id ?? '');
   const [date, setDate] = useState(
     transaction?.date ?? new Date().toISOString().split('T')[0]
   );
   const [isFixed, setIsFixed] = useState(transaction?.is_fixed ?? false);
-  const [isRecurring, setIsRecurring] = useState(transaction?.is_recurring ?? false);
+  const [frequency, setFrequency] = useState<FrequencyMode>(
+    transaction?.is_recurring ? 'recurring' : 'single'
+  );
   const [recurrenceInterval, setRecurrenceInterval] = useState(
     transaction?.recurrence_interval ?? 'monthly'
   );
+  const [installmentsCount, setInstallmentsCount] = useState('2');
+  const [installmentAmountMode, setInstallmentAmountMode] = useState<
+    'per_installment' | 'total'
+  >('total');
+  const [isShared, setIsShared] = useState(Boolean(transaction?.is_shared));
   const [notes, setNotes] = useState(transaction?.notes ?? '');
   const [showNotes, setShowNotes] = useState(Boolean(transaction?.notes));
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const isProjected = Boolean(transaction?.id?.startsWith('projected:'));
+  const isEditing = Boolean(transaction && !isProjected);
+  const isInstallmentItem = Boolean(
+    transaction &&
+      ((transaction.installment_total && transaction.installment_total > 1) ||
+        transaction.installment_group_id)
+  );
+  const isMultiMonthItem = Boolean(
+    transaction && (transaction.is_recurring || isProjected || isInstallmentItem)
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -81,31 +116,48 @@ export default function TransactionModal({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || providedCategories) return;
+    if (!isOpen) return;
     let active = true;
-    fetch('/api/categories')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => {
-        if (active && Array.isArray(data)) {
-          setFetchedCategories(data);
-        }
-      })
-      .catch((err) => console.error('Erro ao buscar categorias:', err));
+    if (!providedCategories) {
+      fetch('/api/categories')
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data) => {
+          if (active && Array.isArray(data)) {
+            setFetchedCategories(data);
+          }
+        })
+        .catch((err) => console.error('Erro ao buscar categorias:', err));
+    }
+    if (!providedWallets) {
+      fetch('/api/wallets')
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data) => {
+          if (active && Array.isArray(data)) {
+            setFetchedWallets(data);
+          }
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
-  }, [isOpen, providedCategories]);
+  }, [isOpen, providedCategories, providedWallets]);
 
   useEffect(() => {
+    setConfirmingDelete(false);
     if (transaction) {
       setType(transaction.type);
       setAmount(transaction.amount.toString());
       setDescription(transaction.description);
       setCategoryId(transaction.category_id);
+      setWalletId(transaction.wallet_id ?? '');
       setDate(transaction.date);
       setIsFixed(transaction.is_fixed);
-      setIsRecurring(transaction.is_recurring);
+      setFrequency(transaction.is_recurring ? 'recurring' : 'single');
       setRecurrenceInterval(transaction.recurrence_interval ?? 'monthly');
+      setInstallmentsCount(String(transaction.installment_total ?? 2));
+      setInstallmentAmountMode('total');
+      setIsShared(Boolean(transaction.is_shared));
       setNotes(transaction.notes ?? '');
       setShowNotes(Boolean(transaction.notes));
     } else {
@@ -113,10 +165,14 @@ export default function TransactionModal({
       setAmount('');
       setDescription('');
       setCategoryId('');
+      setWalletId('');
       setDate(new Date().toISOString().split('T')[0]);
       setIsFixed(false);
-      setIsRecurring(false);
+      setFrequency('single');
       setRecurrenceInterval('monthly');
+      setInstallmentsCount('2');
+      setInstallmentAmountMode('total');
+      setIsShared(false);
       setNotes('');
       setShowNotes(false);
     }
@@ -131,10 +187,18 @@ export default function TransactionModal({
     }
   }, [isOpen, transaction, categoryId, filteredCategories]);
 
+  useEffect(() => {
+    if (!isOpen || transaction) return;
+    if (!walletId && wallets.length > 0) {
+      setWalletId(wallets[0].id);
+    }
+  }, [isOpen, transaction, walletId, wallets]);
+
   const handleTypeChange = (nextType: 'income' | 'expense') => {
     setType(nextType);
     if (nextType === 'income') {
       setIsFixed(false);
+      setIsShared(false);
     }
     const matchingCategories = categories.filter((c) => c.type === nextType);
     const matchesCurrent = matchingCategories.some((c) => c.id === categoryId);
@@ -143,25 +207,46 @@ export default function TransactionModal({
     }
   };
 
-  const isProjected = Boolean(transaction?.id?.startsWith('projected:'));
-  const isEditing = Boolean(transaction && !isProjected);
+  const parsedAmount = parseFloat(amount);
+  const parsedInstallments = Math.min(
+    60,
+    Math.max(2, parseInt(installmentsCount, 10) || 2)
+  );
+  const previewPerInstallment =
+    Number.isFinite(parsedAmount) && parsedAmount > 0
+      ? installmentAmountMode === 'total'
+        ? parsedAmount / parsedInstallments
+        : parsedAmount
+      : 0;
+  const previewTotal =
+    Number.isFinite(parsedAmount) && parsedAmount > 0
+      ? installmentAmountMode === 'total'
+        ? parsedAmount
+        : parsedAmount * parsedInstallments
+      : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedAmount = parseFloat(amount);
     if (Number.isNaN(parsedAmount) || parsedAmount <= 0) return;
+
+    const isRec = !isProjected && frequency === 'recurring';
+    const isInst = !isEditing && !isProjected && frequency === 'installment';
 
     const payload: TransactionFormData = {
       type,
       amount: parsedAmount,
       description,
       category_id: categoryId || filteredCategories[0]?.id || '',
+      wallet_id: walletId || null,
       merchant: transaction?.merchant ?? undefined,
       date,
       is_fixed: type === 'expense' ? isFixed : false,
-      is_recurring: isProjected ? false : isRecurring,
-      recurrence_interval:
-        !isProjected && isRecurring ? recurrenceInterval : undefined,
+      is_recurring: isRec,
+      recurrence_interval: isRec ? recurrenceInterval : undefined,
+      installments: isInst ? parsedInstallments : undefined,
+      installment_amount_mode: isInst ? installmentAmountMode : undefined,
+      is_shared: type === 'expense' ? isShared : false,
+      needs_review: false,
       notes: notes.trim() ? notes.trim() : undefined,
     };
 
@@ -189,13 +274,15 @@ export default function TransactionModal({
     }
   };
 
-  const handleDelete = async () => {
+  const handleConfirmedDelete = async () => {
     if (!transaction) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/transactions?id=${transaction.id}`, {
-        method: 'DELETE',
-      });
+      const scope = isMultiMonthItem ? 'all' : 'single';
+      const res = await fetch(
+        `/api/transactions?id=${encodeURIComponent(transaction.id)}&scope=${scope}`,
+        { method: 'DELETE' }
+      );
       if (!res.ok) {
         throw new Error('Falha ao excluir transação');
       }
@@ -223,13 +310,20 @@ export default function TransactionModal({
         </div>
 
         <div className="flex items-center justify-between px-5 sm:px-6 pb-4">
-          <h2 className="text-base font-semibold text-bark">
-            {isEditing
-              ? 'Editar transação'
-              : isProjected
-                ? 'Confirmar lançamento previsto'
-                : 'Nova transação'}
-          </h2>
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-base font-semibold text-bark truncate">
+              {isEditing
+                ? 'Editar transação'
+                : isProjected
+                  ? 'Confirmar lançamento previsto'
+                  : 'Nova transação'}
+            </h2>
+            {isInstallmentItem && transaction?.installment_number && (
+              <span className="px-2 py-0.5 rounded-full bg-sand border border-pebble text-[11px] font-medium text-soil shrink-0 tabular-nums">
+                {transaction.installment_number}/{transaction.installment_total}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -244,6 +338,12 @@ export default function TransactionModal({
           onSubmit={handleSubmit}
           className="px-5 sm:px-6 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-4 w-full min-w-0 max-w-full overflow-x-hidden"
         >
+          {transaction?.needs_review && (
+            <div className="bg-sand border border-[#D4A359]/60 rounded-xl px-3.5 py-2.5 text-xs text-bark">
+              Compra recebida via Apple Pay. Confirme ou ajuste a categoria abaixo para ensinar o app nas próximas vezes.
+            </div>
+          )}
+
           {/* Segmented Control */}
           <div className="flex bg-sand rounded-xl p-1 gap-1">
             <button
@@ -283,7 +383,11 @@ export default function TransactionModal({
           {/* Amount */}
           <div>
             <label className="text-[11px] font-medium text-stone mb-1.5 block">
-              Valor (R$)
+              {frequency === 'installment' && !isEditing && !isProjected
+                ? installmentAmountMode === 'total'
+                  ? 'Valor total da compra (R$)'
+                  : 'Valor de cada parcela (R$)'
+                : 'Valor (R$)'}
             </label>
             <input
               type="number"
@@ -342,6 +446,39 @@ export default function TransactionModal({
             </div>
           </div>
 
+          {/* Wallet */}
+          {wallets.length > 0 && (
+            <div className="min-w-0">
+              <label className="text-[11px] font-medium text-stone mb-1.5 flex items-center gap-1.5">
+                <WalletIcon size={12} strokeWidth={1.8} />
+                <span>Conta / Cartão</span>
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {wallets.map((w) => {
+                  const selected = walletId === w.id;
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => setWalletId(selected ? '' : w.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                        selected
+                          ? 'bg-bark text-cream'
+                          : 'bg-sand border border-pebble text-stone hover:text-bark'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: w.color }}
+                      />
+                      <span>{w.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Date */}
           <div className="min-w-0 w-full overflow-hidden">
             <label className="text-[11px] font-medium text-stone mb-1.5 block">
@@ -355,93 +492,189 @@ export default function TransactionModal({
             />
           </div>
 
-          {/* Switches */}
+          {/* Switches & Frequency */}
           <div className="bg-sand border border-pebble rounded-xl divide-y divide-pebble">
             {type === 'expense' && (
-              <div className="flex items-center justify-between px-4 py-3">
-                <span className="text-xs font-medium text-bark">Gasto fixo</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={isFixed}
-                  onClick={() => setIsFixed((prev) => !prev)}
-                  className={`w-11 h-6 rounded-full transition-colors relative ${
-                    isFixed ? 'bg-moss' : 'bg-pebble'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-                      isFixed ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            )}
-
-            <div className="px-4 py-3 space-y-2.5">
-              {type === 'income' ? (
-                <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setIsRecurring(false)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                      !isRecurring
-                        ? 'bg-bark text-cream'
-                        : 'text-stone hover:text-bark'
-                    }`}
-                  >
-                    Lançamento único
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsRecurring(true)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                      isRecurring
-                        ? 'bg-moss text-white'
-                        : 'text-stone hover:text-bark'
-                    }`}
-                  >
-                    Lançamento recorrente
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-bark">Lançamento recorrente</span>
+              <>
+                <div className="flex items-center justify-between px-4 py-3">
+                  <span className="text-xs font-medium text-bark">Gasto fixo</span>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={isRecurring}
-                    onClick={() => setIsRecurring((prev) => !prev)}
+                    aria-checked={isFixed}
+                    onClick={() => setIsFixed((prev) => !prev)}
                     className={`w-11 h-6 rounded-full transition-colors relative ${
-                      isRecurring ? 'bg-moss' : 'bg-pebble'
+                      isFixed ? 'bg-moss' : 'bg-pebble'
                     }`}
                   >
                     <span
                       className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-                        isRecurring ? 'translate-x-5' : 'translate-x-0'
+                        isFixed ? 'translate-x-5' : 'translate-x-0'
                       }`}
                     />
                   </button>
                 </div>
-              )}
 
-              {isRecurring && (
-                <select
-                  value={recurrenceInterval}
-                  onChange={(e) =>
-                    setRecurrenceInterval(
-                      e.target.value as 'daily' | 'weekly' | 'monthly' | 'yearly'
-                    )
-                  }
-                  className="w-full min-w-0 bg-cream border border-pebble rounded-xl px-3.5 py-2 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
-                >
-                  <option value="daily">Diário</option>
-                  <option value="weekly">Semanal</option>
-                  <option value="monthly">Mensal</option>
-                  <option value="yearly">Anual</option>
-                </select>
-              )}
-            </div>
+                <div className="flex items-center justify-between px-4 py-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Users size={14} className="text-stone shrink-0" strokeWidth={1.8} />
+                    <span className="text-xs font-medium text-bark truncate">
+                      Dividir 50/50 (Matheus & Julia)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isShared}
+                    onClick={() => setIsShared((prev) => !prev)}
+                    className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                      isShared ? 'bg-moss' : 'bg-pebble'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                        isShared ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </>
+            )}
+
+            {!isProjected && !isInstallmentItem && (
+              <div className="px-4 py-3 space-y-2.5">
+                <span className="text-xs font-medium text-bark block">Frequência</span>
+                <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setFrequency('single')}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      frequency === 'single'
+                        ? 'bg-bark text-cream'
+                        : 'text-stone hover:text-bark'
+                    }`}
+                  >
+                    Único
+                  </button>
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => setFrequency('installment')}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                        frequency === 'installment'
+                          ? 'bg-bark text-cream'
+                          : 'text-stone hover:text-bark'
+                      }`}
+                    >
+                      Parcelado
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFrequency('recurring')}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      frequency === 'recurring'
+                        ? 'bg-moss text-white'
+                        : 'text-stone hover:text-bark'
+                    }`}
+                  >
+                    Recorrente
+                  </button>
+                </div>
+
+                {frequency === 'recurring' && (
+                  <select
+                    value={recurrenceInterval}
+                    onChange={(e) =>
+                      setRecurrenceInterval(
+                        e.target.value as 'daily' | 'weekly' | 'monthly' | 'yearly'
+                      )
+                    }
+                    className="w-full min-w-0 bg-cream border border-pebble rounded-xl px-3.5 py-2 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
+                  >
+                    <option value="daily">Diário</option>
+                    <option value="weekly">Semanal</option>
+                    <option value="monthly">Mensal</option>
+                    <option value="yearly">Anual</option>
+                  </select>
+                )}
+
+                {frequency === 'installment' && !isEditing && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="text-xs text-stone">Número de parcelas</label>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInstallmentsCount((v) =>
+                              String(Math.max(2, (parseInt(v, 10) || 2) - 1))
+                            )
+                          }
+                          className="w-8 h-8 rounded-lg bg-cream border border-pebble text-bark font-semibold text-sm"
+                        >
+                          -
+                        </button>
+                        <input
+                          type="number"
+                          min={2}
+                          max={60}
+                          value={installmentsCount}
+                          onChange={(e) => setInstallmentsCount(e.target.value)}
+                          className="w-16 text-center bg-cream border border-pebble rounded-lg py-1.5 text-base sm:text-sm font-semibold text-bark tabular-nums focus:outline-none focus:border-bark"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInstallmentsCount((v) =>
+                              String(Math.min(60, (parseInt(v, 10) || 2) + 1))
+                            )
+                          }
+                          className="w-8 h-8 rounded-lg bg-cream border border-pebble text-bark font-semibold text-sm"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setInstallmentAmountMode('total')}
+                        className={`flex-1 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
+                          installmentAmountMode === 'total'
+                            ? 'bg-bark text-cream'
+                            : 'text-stone hover:text-bark'
+                        }`}
+                      >
+                        Valor total
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInstallmentAmountMode('per_installment')}
+                        className={`flex-1 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
+                          installmentAmountMode === 'per_installment'
+                            ? 'bg-bark text-cream'
+                            : 'text-stone hover:text-bark'
+                        }`}
+                      >
+                        Valor da parcela
+                      </button>
+                    </div>
+
+                    {previewTotal > 0 && (
+                      <p className="text-[11px] text-soil bg-cream border border-pebble rounded-xl px-3 py-2 tabular-nums">
+                        {parsedInstallments}x mensais de{' '}
+                        <span className="font-semibold text-bark">
+                          {formatCurrency(previewPerInstallment, true)}
+                        </span>{' '}
+                        (Total: {formatCurrency(previewTotal, true)})
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Notes */}
@@ -483,16 +716,57 @@ export default function TransactionModal({
                   : 'Adicionar'}
           </button>
 
-          {isEditing && (
+          {(isEditing || isProjected) && !confirmingDelete && (
             <button
               type="button"
-              onClick={handleDelete}
+              onClick={() => setConfirmingDelete(true)}
               disabled={submitting || deleting}
               className="w-full flex items-center justify-center gap-1.5 bg-sand text-stone rounded-xl py-3 hover:text-clay transition-colors disabled:opacity-50 text-xs font-medium"
             >
               <Trash2 size={14} strokeWidth={1.8} />
-              <span>{deleting ? 'Excluindo...' : 'Excluir transação'}</span>
+              <span>
+                {isProjected
+                  ? 'Cancelar lançamento recorrente'
+                  : 'Excluir transação'}
+              </span>
             </button>
+          )}
+
+          {(isEditing || isProjected) && confirmingDelete && (
+            <div className="bg-clay/10 border border-clay/35 rounded-xl p-3.5 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle size={16} className="text-clay shrink-0 mt-0.5" strokeWidth={2} />
+                <p className="text-xs text-bark leading-relaxed">
+                  {isInstallmentItem
+                    ? `Atenção: este é um lançamento parcelado (${transaction?.installment_number ?? 1}/${transaction?.installment_total ?? '?'}). Ao remover, ele será excluído deste e de todos os outros meses também.`
+                    : isMultiMonthItem
+                      ? 'Atenção: este é um lançamento recorrente. Ao remover, ele será excluído deste mês e de todos os outros meses também.'
+                      : 'Tem certeza que deseja excluir esta transação?'}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleConfirmedDelete}
+                  disabled={deleting}
+                  className="flex-1 py-2.5 rounded-xl bg-clay text-white text-xs font-medium transition-opacity disabled:opacity-50"
+                >
+                  {deleting
+                    ? 'Excluindo...'
+                    : isMultiMonthItem
+                      ? 'Excluir de todos os meses'
+                      : 'Confirmar exclusão'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={deleting}
+                  className="px-4 py-2.5 rounded-xl bg-cream border border-pebble text-stone hover:text-bark text-xs font-medium"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
           )}
         </form>
       </div>

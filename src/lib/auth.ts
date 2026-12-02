@@ -53,6 +53,40 @@ function fromBase64Url(str: string): Uint8Array {
   return bytes;
 }
 
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function hashPassword(password: string, existingSalt?: string): Promise<string> {
+  const saltBytes = existingSalt
+    ? null
+    : globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const salt = existingSalt || toHex(saltBytes!);
+  const data = new TextEncoder().encode(`${salt}:${password}`);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+  return `${salt}:${toHex(new Uint8Array(digest))}`;
+}
+
+export async function verifyPassword(
+  password: string,
+  storedHash: string | null | undefined,
+  userId: UserId
+): Promise<boolean> {
+  if (!storedHash || !storedHash.includes(':')) {
+    return ACCOUNTS[userId].password === password;
+  }
+  const [salt] = storedHash.split(':');
+  const candidate = await hashPassword(password, salt);
+  if (candidate.length !== storedHash.length) return false;
+  let diff = 0;
+  for (let i = 0; i < candidate.length; i++) {
+    diff |= candidate.charCodeAt(i) ^ storedHash.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 async function signPayload(payloadB64: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await globalThis.crypto.subtle.importKey(
@@ -115,7 +149,6 @@ export async function verifySessionToken(token: string | undefined | null): Prom
     const expectedSig = await signPayload(payloadB64);
     if (expectedSig.length !== sigB64.length) return null;
 
-    // Constant-time string comparison
     let diff = 0;
     for (let i = 0; i < expectedSig.length; i++) {
       diff |= expectedSig.charCodeAt(i) ^ sigB64.charCodeAt(i);

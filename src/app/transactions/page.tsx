@@ -1,18 +1,29 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { RefreshCw, Search, Plus } from 'lucide-react';
+import {
+  RefreshCw,
+  Search,
+  Plus,
+  SlidersHorizontal,
+  Download,
+  Upload,
+} from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import TransactionList from '@/components/TransactionList';
 import TransactionModal from '@/components/TransactionModal';
+import ImportCsvModal from '@/components/ImportCsvModal';
 import EyeToggle from '@/components/EyeToggle';
 import BranchIcon from '@/components/BranchIcon';
 import EmptyState from '@/components/EmptyState';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
-import { Transaction, PeriodFilter } from '@/lib/types';
+import { Transaction, PeriodFilter, Category, Wallet } from '@/lib/types';
 import { getPeriodDates, formatCurrency } from '@/lib/utils';
+import { downloadTransactionsCsv } from '@/lib/csv';
 
 type FilterTab = 'all' | 'income' | 'expense' | 'apple_pay';
+type NatureFilter = 'all' | 'fixed' | 'variable' | 'installment' | 'recurring';
+type SortOption = 'date_desc' | 'amount_desc' | 'amount_asc';
 
 export default function TransactionsPage() {
   const [period, setPeriod] = useState<PeriodFilter>({
@@ -20,10 +31,19 @@ export default function TransactionsPage() {
     ...getPeriodDates('month'),
   });
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [wallets, setWallets] = useState<Wallet[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [selectedCategoryId, setSelectedCategoryId] = useState('all');
+  const [selectedWalletId, setSelectedWalletId] = useState('all');
+  const [natureFilter, setNatureFilter] = useState<NatureFilter>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('date_desc');
+
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
 
@@ -51,6 +71,22 @@ export default function TransactionsPage() {
     fetchTransactions();
   }, [fetchTransactions]);
 
+  useEffect(() => {
+    fetch('/api/categories')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setCategories(data);
+      })
+      .catch(() => {});
+
+    fetch('/api/wallets')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setWallets(data);
+      })
+      .catch(() => {});
+  }, []);
+
   const filteredTransactions = useMemo(() => {
     let filtered = transactions;
 
@@ -62,18 +98,59 @@ export default function TransactionsPage() {
       filtered = filtered.filter((t) => t.source === 'apple_pay');
     }
 
+    if (selectedCategoryId !== 'all') {
+      filtered = filtered.filter((t) => t.category_id === selectedCategoryId);
+    }
+
+    if (selectedWalletId !== 'all') {
+      filtered = filtered.filter((t) => t.wallet_id === selectedWalletId);
+    }
+
+    if (natureFilter === 'fixed') {
+      filtered = filtered.filter((t) => t.is_fixed);
+    } else if (natureFilter === 'variable') {
+      filtered = filtered.filter((t) => !t.is_fixed);
+    } else if (natureFilter === 'installment') {
+      filtered = filtered.filter(
+        (t) => (t.installment_total && t.installment_total > 1) || Boolean(t.installment_group_id)
+      );
+    } else if (natureFilter === 'recurring') {
+      filtered = filtered.filter((t) => t.is_recurring);
+    }
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       filtered = filtered.filter(
         (t) =>
           t.description.toLowerCase().includes(q) ||
           (t.merchant && t.merchant.toLowerCase().includes(q)) ||
-          (t.category?.name && t.category.name.toLowerCase().includes(q))
+          (t.category?.name && t.category.name.toLowerCase().includes(q)) ||
+          (t.wallet?.name && t.wallet.name.toLowerCase().includes(q))
       );
     }
 
+    if (sortBy === 'amount_desc') {
+      filtered = [...filtered].sort((a, b) => b.amount - a.amount);
+    } else if (sortBy === 'amount_asc') {
+      filtered = [...filtered].sort((a, b) => a.amount - b.amount);
+    }
+
     return filtered;
-  }, [transactions, activeTab, searchQuery]);
+  }, [
+    transactions,
+    activeTab,
+    selectedCategoryId,
+    selectedWalletId,
+    natureFilter,
+    searchQuery,
+    sortBy,
+  ]);
+
+  const activeAdvancedCount =
+    (selectedCategoryId !== 'all' ? 1 : 0) +
+    (selectedWalletId !== 'all' ? 1 : 0) +
+    (natureFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'date_desc' ? 1 : 0);
 
   const summary = useMemo(() => {
     const income = filteredTransactions
@@ -105,10 +182,29 @@ export default function TransactionsPage() {
   return (
     <div className="space-y-4 py-5">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="font-display text-bark text-2xl font-medium tracking-tight">Extrato</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <EyeToggle />
+          <button
+            type="button"
+            onClick={() => setIsImportOpen(true)}
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
+            aria-label="Importar CSV"
+            title="Importar CSV"
+          >
+            <Upload className="w-[18px] h-[18px]" strokeWidth={1.8} />
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadTransactionsCsv(filteredTransactions)}
+            disabled={filteredTransactions.length === 0}
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors disabled:opacity-40"
+            aria-label="Exportar CSV"
+            title="Exportar CSV"
+          >
+            <Download className="w-[18px] h-[18px]" strokeWidth={1.8} />
+          </button>
           <button
             type="button"
             onClick={() => fetchTransactions()}
@@ -174,17 +270,124 @@ export default function TransactionsPage() {
         ))}
       </div>
 
-      {/* Search Bar */}
-      <div className="bg-cream border border-pebble rounded-xl px-4 py-3 flex items-center gap-3">
-        <Search className="w-4 h-4 text-stone shrink-0" strokeWidth={1.8} />
-        <input
-          type="text"
-          placeholder="Buscar por descrição, loja ou categoria..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="bg-transparent text-bark placeholder:text-stone text-sm outline-none flex-1"
-        />
+      {/* Search Bar + Filter Button */}
+      <div className="flex gap-2">
+        <div className="bg-cream border border-pebble rounded-xl px-4 py-2.5 flex items-center gap-3 flex-1 min-w-0">
+          <Search className="w-4 h-4 text-stone shrink-0" strokeWidth={1.8} />
+          <input
+            type="text"
+            placeholder="Buscar descrição, loja ou categoria..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="bg-transparent text-bark placeholder:text-stone text-base sm:text-sm outline-none flex-1 min-w-0"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowFilters((v) => !v)}
+          className={`px-3.5 rounded-xl border flex items-center gap-1.5 text-xs font-medium transition-colors shrink-0 ${
+            showFilters || activeAdvancedCount > 0
+              ? 'bg-bark text-cream border-bark'
+              : 'bg-cream border-pebble text-stone hover:text-bark'
+          }`}
+          aria-label="Filtros avançados"
+        >
+          <SlidersHorizontal size={15} strokeWidth={1.8} />
+          {activeAdvancedCount > 0 && (
+            <span className="tabular-nums">{activeAdvancedCount}</span>
+          )}
+        </button>
       </div>
+
+      {/* Advanced Filters Drawer */}
+      {showFilters && (
+        <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className="text-[11px] font-medium text-stone mb-1 block">
+                Categoria
+              </label>
+              <select
+                value={selectedCategoryId}
+                onChange={(e) => setSelectedCategoryId(e.target.value)}
+                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark"
+              >
+                <option value="all">Todas</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="min-w-0">
+              <label className="text-[11px] font-medium text-stone mb-1 block">
+                Conta / Cartão
+              </label>
+              <select
+                value={selectedWalletId}
+                onChange={(e) => setSelectedWalletId(e.target.value)}
+                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark"
+              >
+                <option value="all">Todas</option>
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="min-w-0">
+              <label className="text-[11px] font-medium text-stone mb-1 block">
+                Classificação
+              </label>
+              <select
+                value={natureFilter}
+                onChange={(e) => setNatureFilter(e.target.value as NatureFilter)}
+                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark"
+              >
+                <option value="all">Todos</option>
+                <option value="fixed">Somente fixos</option>
+                <option value="variable">Somente variáveis</option>
+                <option value="installment">Parcelados</option>
+                <option value="recurring">Recorrentes</option>
+              </select>
+            </div>
+
+            <div className="min-w-0">
+              <label className="text-[11px] font-medium text-stone mb-1 block">
+                Ordenação
+              </label>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark"
+              >
+                <option value="date_desc">Mais recentes</option>
+                <option value="amount_desc">Maior valor</option>
+                <option value="amount_asc">Menor valor</option>
+              </select>
+            </div>
+          </div>
+
+          {activeAdvancedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategoryId('all');
+                setSelectedWalletId('all');
+                setNatureFilter('all');
+                setSortBy('date_desc');
+              }}
+              className="text-xs font-medium text-clay hover:underline"
+            >
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Transaction List */}
       {loading ? (
@@ -193,13 +396,13 @@ export default function TransactionsPage() {
         <EmptyState
           title="Nenhuma transação encontrada"
           description={
-            searchQuery
-              ? 'Tente buscar com outros termos'
+            searchQuery || activeAdvancedCount > 0
+              ? 'Tente ajustar os filtros ou buscar com outros termos'
               : 'Adicione uma transação tocando em Novo'
           }
-          actionLabel={!searchQuery ? 'Nova transação' : undefined}
+          actionLabel={!searchQuery && activeAdvancedCount === 0 ? 'Nova transação' : undefined}
           onAction={
-            !searchQuery
+            !searchQuery && activeAdvancedCount === 0
               ? () => {
                   setSelectedTransaction(undefined);
                   setTransactionType('expense');
@@ -241,8 +444,19 @@ export default function TransactionsPage() {
           setSelectedTransaction(undefined);
         }}
         transaction={selectedTransaction}
+        categories={categories}
+        wallets={wallets}
         type={transactionType}
         onSaved={handleTransactionSaved}
+      />
+
+      {/* Import CSV Modal */}
+      <ImportCsvModal
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        onImported={fetchTransactions}
+        categories={categories}
+        wallets={wallets}
       />
     </div>
   );

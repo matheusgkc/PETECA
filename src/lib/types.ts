@@ -1,18 +1,37 @@
+export type WalletKind = 'checking' | 'cash' | 'credit_card' | 'savings';
+
+export interface Wallet {
+  id: string;
+  name: string;
+  kind: WalletKind;
+  color: string;
+  initial_balance: number;
+  closing_day?: number | null;
+  due_day?: number | null;
+  current_balance?: number;
+  current_invoice?: number;
+  created_at?: string;
+}
+
 export interface Category {
   id: string;
   name: string;
   icon: string;
   color: string;
   type: 'income' | 'expense';
+  monthly_limit?: number | null;
 }
 
 export interface Transaction {
   id: string;
+  user_id?: string;
   type: 'income' | 'expense';
   amount: number;
   description: string;
   category_id: string;
   category?: Category;
+  wallet_id?: string | null;
+  wallet?: Wallet;
   merchant: string | null;
   date: string;
   time: string | null;
@@ -20,6 +39,13 @@ export interface Transaction {
   is_recurring: boolean;
   recurrence_interval: 'daily' | 'weekly' | 'monthly' | 'yearly' | null;
   recurrence_day: number | null;
+  installment_group_id?: string | null;
+  installment_number?: number | null;
+  installment_total?: number | null;
+  is_shared?: boolean;
+  shared_paid_by?: string | null;
+  shared_split_ratio?: number | null;
+  needs_review?: boolean;
   source: 'manual' | 'apple_pay' | 'recurring' | 'import';
   notes: string | null;
   created_at: string;
@@ -41,10 +67,32 @@ export interface RecurringTemplate {
   description: string;
   category_id: string;
   category?: Category;
+  wallet_id?: string | null;
+  wallet?: Wallet;
   recurrence_interval: 'daily' | 'weekly' | 'monthly' | 'yearly';
   recurrence_day: number | null;
   next_date: string;
   is_active: boolean;
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  target_amount: number;
+  current_amount: number;
+  color: string;
+  icon: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SharedSettlement {
+  id: string;
+  month: string;
+  from_user: 'matheus' | 'julia';
+  to_user: 'matheus' | 'julia';
+  amount: number;
+  settled_at: string;
 }
 
 export interface TransactionFormData {
@@ -52,11 +100,16 @@ export interface TransactionFormData {
   amount: number;
   description: string;
   category_id: string;
+  wallet_id?: string | null;
   merchant?: string;
   date: string;
   is_fixed: boolean;
   is_recurring: boolean;
   recurrence_interval?: string;
+  installments?: number;
+  installment_amount_mode?: 'per_installment' | 'total';
+  is_shared?: boolean;
+  needs_review?: boolean;
   notes?: string;
 }
 
@@ -86,6 +139,7 @@ export interface CategorySummary {
   count: number;
   previousTotal: number;
   change: number;
+  monthlyLimit?: number | null;
 }
 
 export interface DaySummary {
