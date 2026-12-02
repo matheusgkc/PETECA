@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest, normalizeUserId } from '@/lib/auth';
 import { getRootStore, getUserStore, saveUserStores } from '@/lib/mock-data';
+import { getTodayLocalDate, getPaymentStatus } from '@/lib/utils';
 import type { SharedSettlement, Transaction } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,56 @@ function getMonthRange(monthStr: string) {
     startDate: start.toISOString().split('T')[0],
     endDate: end.toISOString().split('T')[0],
   };
+}
+
+/**
+ * Merges paired split transactions (sharing `shared_group_id`) back into one
+ * Casal entry showing the full original purchase total (e.g. R$ 100,00 instead of 2x R$ 50,00).
+ */
+function collapseSharedPairs(rawList: Transaction[]): Transaction[] {
+  const grouped = new Map<string, Transaction[]>();
+  const singles: Transaction[] = [];
+
+  for (const tx of rawList) {
+    if (tx.shared_group_id) {
+      const list = grouped.get(tx.shared_group_id) || [];
+      list.push(tx);
+      grouped.set(tx.shared_group_id, list);
+    } else {
+      singles.push({
+        ...tx,
+        amount: Number(tx.shared_total_amount ?? tx.amount),
+      });
+    }
+  }
+
+  const collapsed: Transaction[] = [...singles];
+
+  for (const [, pair] of Array.from(grouped.entries())) {
+    const paidBy = normalizeUserId(pair[0].shared_paid_by || pair[0].user_id) || 'matheus';
+    // Prefer the payer's row so category/wallet reflects the original purchase
+    const primary =
+      pair.find((p) => normalizeUserId(p.user_id) === paidBy) || pair[0];
+    const totalFromField = Number(primary.shared_total_amount ?? 0);
+    const totalFromSum = pair.reduce((s, p) => s + Number(p.amount), 0);
+    const fullTotal = totalFromField > 0 ? totalFromField : totalFromSum;
+    const isPaid = pair.every((p) => p.is_paid !== false);
+
+    collapsed.push({
+      ...primary,
+      amount: Math.round(fullTotal * 100) / 100,
+      shared_total_amount: Math.round(fullTotal * 100) / 100,
+      shared_paid_by: paidBy,
+      is_paid: isPaid,
+    });
+  }
+
+  collapsed.sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return (b.time || '').localeCompare(a.time || '');
+  });
+
+  return collapsed;
 }
 
 export async function GET(request: NextRequest) {
@@ -35,7 +86,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { startDate, endDate } = getMonthRange(month);
-    let sharedTransactions: Transaction[] = [];
+    let rawShared: Transaction[] = [];
     let settlement: SharedSettlement | null = null;
 
     if (!isSupabaseConfigured()) {
@@ -68,9 +119,7 @@ export async function GET(request: NextRequest) {
           shared_paid_by: t.shared_paid_by || 'julia',
         }));
 
-      sharedTransactions = [...matheusTxs, ...juliaTxs].sort((a, b) =>
-        b.date.localeCompare(a.date)
-      );
+      rawShared = [...matheusTxs, ...juliaTxs];
       settlement =
         (root.sharedSettlements || []).find((s) => s.month === month) || null;
     } else {
@@ -85,7 +134,6 @@ export async function GET(request: NextRequest) {
         .order('date', { ascending: false });
 
       if (error) {
-        // Graceful fallback if migration_v2.sql wasn't executed yet
         return NextResponse.json({
           month,
           totalShared: 0,
@@ -95,11 +143,16 @@ export async function GET(request: NextRequest) {
           toUser: null,
           transferAmount: 0,
           settlement: null,
+          statusSummary: {
+            paid: { count: 0, total: 0 },
+            overdue: { count: 0, total: 0 },
+            upcoming: { count: 0, total: 0 },
+          },
           transactions: [],
         });
       }
 
-      sharedTransactions = (txs || []).map((t) => ({
+      rawShared = (txs || []).map((t) => ({
         ...t,
         amount: Number(t.amount),
         shared_paid_by: t.shared_paid_by || t.user_id,
@@ -119,10 +172,19 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const sharedTransactions = collapseSharedPairs(rawShared);
+
     let matheusPaid = 0;
     let juliaPaid = 0;
     let matheusShareTotal = 0;
     let juliaShareTotal = 0;
+
+    const todayStr = getTodayLocalDate();
+    const statusSummary = {
+      paid: { count: 0, total: 0 },
+      overdue: { count: 0, total: 0 },
+      upcoming: { count: 0, total: 0 },
+    };
 
     for (const tx of sharedTransactions) {
       const paidBy = normalizeUserId(tx.shared_paid_by || tx.user_id) || 'matheus';
@@ -143,6 +205,10 @@ export async function GET(request: NextRequest) {
         juliaShareTotal += amt * (1 - ratio);
         matheusShareTotal += amt * ratio;
       }
+
+      const st = getPaymentStatus(tx, todayStr);
+      statusSummary[st].count += 1;
+      statusSummary[st].total += amt;
     }
 
     const totalShared = matheusPaid + juliaPaid;
@@ -172,6 +238,7 @@ export async function GET(request: NextRequest) {
       toUser,
       transferAmount,
       settlement,
+      statusSummary,
       transactions: sharedTransactions,
     });
   } catch {
@@ -278,6 +345,61 @@ export async function DELETE(request: NextRequest) {
     }
 
     return NextResponse.json({ success: true });
+  } catch {
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const user = await getSessionUserFromRequest(request);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const isPaid = Boolean(body?.is_paid);
+    const sharedGroupId =
+      typeof body?.shared_group_id === 'string' && body.shared_group_id
+        ? body.shared_group_id
+        : null;
+    const id = typeof body?.id === 'string' && body.id ? body.id : null;
+
+    if (!sharedGroupId && !id) {
+      return NextResponse.json({ error: 'id or shared_group_id is required' }, { status: 400 });
+    }
+
+    if (!isSupabaseConfigured()) {
+      for (const uid of ['matheus', 'julia'] as const) {
+        const store = getUserStore(uid);
+        for (const tx of store.transactions) {
+          if (
+            (sharedGroupId && tx.shared_group_id === sharedGroupId) ||
+            (id && tx.id === id)
+          ) {
+            tx.is_paid = isPaid;
+            tx.updated_at = new Date().toISOString();
+          }
+        }
+      }
+      saveUserStores();
+      return NextResponse.json({ success: true, is_paid: isPaid });
+    }
+
+    const supabase = createServerClient();
+    const query = supabase
+      .from('transactions')
+      .update({ is_paid: isPaid, updated_at: new Date().toISOString() });
+
+    const { error } = sharedGroupId
+      ? await query.eq('shared_group_id', sharedGroupId)
+      : await query.eq('id', id!);
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, is_paid: isPaid });
   } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

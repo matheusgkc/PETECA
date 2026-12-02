@@ -24,7 +24,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton';
 import GrowingTreeBanner from '@/components/GrowingTreeBanner';
 import { usePrivacy } from '@/contexts/PrivacyContext';
 import { Transaction, PeriodFilter, Wallet, SavingsGoal } from '@/lib/types';
-import { getPeriodDates, formatCurrency } from '@/lib/utils';
+import { getPeriodDates, formatCurrency, getPaymentStatus } from '@/lib/utils';
 
 export default function Dashboard() {
   const [period, setPeriod] = useState<PeriodFilter>({
@@ -351,6 +351,54 @@ export default function Dashboard() {
     ? actualTotals.income - actualTotals.expense
     : null;
 
+  const activeWallets = useMemo(
+    () => wallets.filter((w) => w.is_active !== false),
+    [wallets]
+  );
+
+  const dueSummary = useMemo(() => {
+    let overdueCount = 0;
+    let upcomingCount = 0;
+    for (const t of transactions) {
+      const st = getPaymentStatus(t, todayStr);
+      if (st === 'overdue') overdueCount++;
+      else if (st === 'upcoming') upcomingCount++;
+    }
+    return { overdueCount, upcomingCount };
+  }, [transactions, todayStr]);
+
+  const handleTogglePaid = async (tx: Transaction) => {
+    if (tx.id.startsWith('projected:')) {
+      await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: tx.type,
+          amount: tx.amount,
+          description: tx.description,
+          category_id: tx.category_id,
+          wallet_id: tx.wallet_id || null,
+          date: tx.date,
+          is_fixed: tx.is_fixed,
+          is_recurring: false,
+          is_paid: true,
+          source: 'recurring',
+          notes: tx.notes,
+        }),
+      });
+      handleTransactionSaved();
+      return;
+    }
+
+    const nextPaid = !(tx.is_paid !== false);
+    await fetch('/api/transactions', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: tx.id, is_paid: nextPaid }),
+    });
+    handleTransactionSaved();
+  };
+
   return (
     <div className="space-y-5 py-5">
       {/* Header */}
@@ -438,8 +486,34 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <QuickActions onNewTransaction={handleNewTransaction} />
 
+      {/* Due / Overdue Quick Strip */}
+      {(dueSummary.overdueCount > 0 || dueSummary.upcomingCount > 0) && (
+        <div className="flex gap-2">
+          {dueSummary.overdueCount > 0 && (
+            <Link
+              href="/transactions?status=overdue"
+              className="flex-1 bg-clay/10 border border-clay/35 rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-clay"
+            >
+              <span>Vencidos</span>
+              <span className="font-semibold tabular-nums">{dueSummary.overdueCount}</span>
+            </Link>
+          )}
+          {dueSummary.upcomingCount > 0 && (
+            <Link
+              href="/transactions?status=upcoming"
+              className="flex-1 bg-cream border border-pebble rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-bark"
+            >
+              <span>A vencer</span>
+              <span className="font-semibold tabular-nums text-[#9A6B20]">
+                {dueSummary.upcomingCount}
+              </span>
+            </Link>
+          )}
+        </div>
+      )}
+
       {/* Wallets Strip */}
-      {wallets.length > 0 && (
+      {activeWallets.length > 0 && (
         <div>
           <div className="flex justify-between items-center mb-2.5">
             <p className="text-stone text-xs font-medium uppercase tracking-wider">
@@ -453,7 +527,7 @@ export default function Dashboard() {
             </Link>
           </div>
           <div className="flex gap-2.5 overflow-x-auto pb-1">
-            {wallets.map((w) => {
+            {activeWallets.map((w) => {
               const isCard = w.kind === 'credit_card';
               const displayValue = isCard
                 ? w.current_invoice ?? 0
@@ -679,6 +753,7 @@ export default function Dashboard() {
         ) : (
           <TransactionList
             transactions={transactions.slice(0, 10)}
+            onTogglePaid={handleTogglePaid}
             onTransactionClick={handleEditTransaction}
           />
         )}

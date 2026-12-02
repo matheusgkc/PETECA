@@ -34,6 +34,7 @@ function enrichWalletsWithBalances(
 
     return {
       ...w,
+      is_active: w.is_active !== false,
       initial_balance: Number(w.initial_balance ?? 0),
       current_balance: Number(w.initial_balance ?? 0) + income - expense,
       current_invoice: w.kind === 'credit_card' ? monthInvoice : 0,
@@ -112,6 +113,7 @@ export async function POST(request: NextRequest) {
         initial_balance,
         closing_day,
         due_day,
+        is_active: body.is_active !== false,
         created_at: new Date().toISOString(),
       };
       store.wallets.push(created);

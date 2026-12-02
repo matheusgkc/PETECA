@@ -1,5 +1,17 @@
-import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, parseISO, isToday, isYesterday } from 'date-fns';
+import {
+  format,
+  startOfWeek,
+  endOfWeek,
+  startOfMonth,
+  endOfMonth,
+  startOfYear,
+  endOfYear,
+  parseISO,
+  isToday,
+  isYesterday,
+} from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import type { PaymentStatus, Transaction } from './types';
 
 export function formatCurrency(value: number, absolute: boolean = false): string {
   const num = absolute ? Math.abs(value) : value;
@@ -11,9 +23,10 @@ export function formatCurrency(value: number, absolute: boolean = false): string
 
 export function formatDate(date: string): string {
   const parsed = parseISO(date);
-  if (isToday(parsed)) return 'Hoje';
-  if (isYesterday(parsed)) return 'Ontem';
-  return format(parsed, "dd 'de' MMMM", { locale: ptBR });
+  const formatted = format(parsed, "dd 'de' MMMM", { locale: ptBR });
+  if (isToday(parsed)) return `Hoje • ${formatted}`;
+  if (isYesterday(parsed)) return `Ontem • ${formatted}`;
+  return formatted;
 }
 
 export function formatDateShort(date: string): string {
@@ -25,19 +38,56 @@ export function formatTime(time: string | null): string {
   return time.substring(0, 5);
 }
 
-export function getPeriodDates(type: string, referenceDate?: Date): { startDate: string; endDate: string } {
+export function getTodayLocalDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+  }).format(new Date());
+}
+
+export function getPaymentStatus(
+  tx: Pick<Transaction, 'id' | 'date' | 'is_paid'>,
+  todayStr: string = getTodayLocalDate()
+): PaymentStatus {
+  if (tx.id?.startsWith('projected:')) {
+    return 'upcoming';
+  }
+  if (tx.is_paid === false) {
+    return tx.date < todayStr ? 'overdue' : 'upcoming';
+  }
+  return 'paid';
+}
+
+export function getPeriodDates(
+  type: string,
+  referenceDate?: Date
+): { startDate: string; endDate: string } {
   const ref = referenceDate || new Date();
   switch (type) {
     case 'day':
-      return { startDate: format(ref, 'yyyy-MM-dd'), endDate: format(ref, 'yyyy-MM-dd') };
+      return {
+        startDate: format(ref, 'yyyy-MM-dd'),
+        endDate: format(ref, 'yyyy-MM-dd'),
+      };
     case 'week':
-      return { startDate: format(startOfWeek(ref, { weekStartsOn: 0 }), 'yyyy-MM-dd'), endDate: format(endOfWeek(ref, { weekStartsOn: 0 }), 'yyyy-MM-dd') };
+      return {
+        startDate: format(startOfWeek(ref, { weekStartsOn: 0 }), 'yyyy-MM-dd'),
+        endDate: format(endOfWeek(ref, { weekStartsOn: 0 }), 'yyyy-MM-dd'),
+      };
     case 'month':
-      return { startDate: format(startOfMonth(ref), 'yyyy-MM-dd'), endDate: format(endOfMonth(ref), 'yyyy-MM-dd') };
+      return {
+        startDate: format(startOfMonth(ref), 'yyyy-MM-dd'),
+        endDate: format(endOfMonth(ref), 'yyyy-MM-dd'),
+      };
     case 'year':
-      return { startDate: format(startOfYear(ref), 'yyyy-MM-dd'), endDate: format(endOfYear(ref), 'yyyy-MM-dd') };
+      return {
+        startDate: format(startOfYear(ref), 'yyyy-MM-dd'),
+        endDate: format(endOfYear(ref), 'yyyy-MM-dd'),
+      };
     default:
-      return { startDate: format(startOfMonth(ref), 'yyyy-MM-dd'), endDate: format(endOfMonth(ref), 'yyyy-MM-dd') };
+      return {
+        startDate: format(startOfMonth(ref), 'yyyy-MM-dd'),
+        endDate: format(endOfMonth(ref), 'yyyy-MM-dd'),
+      };
   }
 }
 
@@ -50,8 +100,10 @@ export function classNames(...classes: (string | boolean | undefined | null)[]):
   return classes.filter(Boolean).join(' ');
 }
 
-export function groupTransactionsByDate(transactions: any[]): Record<string, any[]> {
-  return transactions.reduce((groups: Record<string, any[]>, t: any) => {
+export function groupTransactionsByDate<T extends { date: string }>(
+  transactions: T[]
+): Record<string, T[]> {
+  return transactions.reduce((groups: Record<string, T[]>, t) => {
     const date = t.date;
     if (!groups[date]) groups[date] = [];
     groups[date].push(t);

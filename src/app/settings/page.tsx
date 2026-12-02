@@ -8,8 +8,6 @@ import {
   Plus,
   Pencil,
   Trash2,
-  Copy,
-  Check,
   RefreshCw,
   LogOut,
   User,
@@ -89,10 +87,6 @@ export default function SettingsPage() {
   const [tplDay, setTplDay] = useState('1');
   const [confirmDeleteTplId, setConfirmDeleteTplId] = useState<string | null>(null);
 
-  const [apiKey, setApiKey] = useState('');
-  const [applePayConfigured, setApplePayConfigured] = useState(false);
-  const [copiedField, setCopiedField] = useState<'url' | 'key' | null>(null);
-
   const [processing, setProcessing] = useState(false);
   const [processResult, setProcessResult] = useState<string | null>(null);
 
@@ -136,19 +130,6 @@ export default function SettingsPage() {
     }
   }, []);
 
-  const fetchApiKey = useCallback(async () => {
-    try {
-      const res = await fetch('/api/settings/api-key');
-      if (res.ok) {
-        const data = await res.json();
-        setApiKey(data.apiKey || '');
-        setApplePayConfigured(Boolean(data.apiKey));
-      }
-    } catch {
-      setApplePayConfigured(false);
-    }
-  }, []);
-
   const fetchGoal = useCallback(async () => {
     try {
       const res = await fetch('/api/settings/goal');
@@ -177,10 +158,9 @@ export default function SettingsPage() {
     fetchWallets();
     fetchCategories();
     fetchTemplates();
-    fetchApiKey();
     fetchGoal();
     fetchCurrentUser();
-  }, [fetchWallets, fetchCategories, fetchTemplates, fetchApiKey, fetchGoal, fetchCurrentUser]);
+  }, [fetchWallets, fetchCategories, fetchTemplates, fetchGoal, fetchCurrentUser]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -277,6 +257,16 @@ export default function SettingsPage() {
     }
     await fetch(`/api/wallets/${id}`, { method: 'DELETE' });
     setConfirmDeleteWalletId(null);
+    fetchWallets();
+  };
+
+  const handleToggleWallet = async (wallet: Wallet) => {
+    const nextActive = wallet.is_active === false;
+    await fetch(`/api/wallets/${wallet.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_active: nextActive }),
+    });
     fetchWallets();
   };
 
@@ -426,21 +416,6 @@ export default function SettingsPage() {
     await fetch(`/api/recurring/${tplId}?scope=all`, { method: 'DELETE' });
     setConfirmDeleteTplId(null);
     fetchTemplates();
-  };
-
-  const handleCopy = async (text: string, field: 'url' | 'key') => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
-    setCopiedField(field);
-    setTimeout(() => setCopiedField(null), 2000);
   };
 
   const handleProcessRecurring = async () => {
@@ -719,69 +694,94 @@ export default function SettingsPage() {
         )}
 
         <div className="bg-cream border border-pebble rounded-2xl divide-y divide-pebble overflow-hidden">
-          {wallets.map((w) => (
-            <div key={w.id} className="flex items-center justify-between px-4 py-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <span
-                  className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-white"
-                  style={{ backgroundColor: w.color }}
-                >
-                  {w.kind === 'credit_card' ? (
-                    <CreditCard size={15} strokeWidth={1.9} />
+          {wallets.map((w) => {
+            const active = w.is_active !== false;
+            return (
+              <div
+                key={w.id}
+                className={`flex items-center justify-between px-4 py-3 transition-opacity ${
+                  active ? '' : 'opacity-60'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-white"
+                    style={{ backgroundColor: w.color }}
+                  >
+                    {w.kind === 'credit_card' ? (
+                      <CreditCard size={15} strokeWidth={1.9} />
+                    ) : (
+                      <WalletIcon size={15} strokeWidth={1.9} />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-bark truncate">{w.name}</p>
+                    <p className="text-[11px] text-stone">
+                      {WALLET_KIND_LABELS[w.kind]}
+                      {w.kind === 'credit_card' && w.due_day ? ` • Vence dia ${w.due_day}` : ''}
+                      {!active ? ' • Desabilitada' : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {confirmDeleteWalletId === w.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWallet(w.id)}
+                        className="px-2.5 py-1 rounded-lg bg-clay text-white text-[11px] font-medium"
+                      >
+                        Excluir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteWalletId(null)}
+                        className="px-2 py-1 rounded-lg bg-sand text-stone text-[11px] font-medium"
+                      >
+                        Não
+                      </button>
+                    </div>
                   ) : (
-                    <WalletIcon size={15} strokeWidth={1.9} />
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleEditWallet(w)}
+                        className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-bark transition-colors"
+                        aria-label={`Editar ${w.name}`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWallet(w.id)}
+                        className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-clay transition-colors"
+                        aria-label={`Excluir ${w.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWallet(w)}
+                        role="switch"
+                        aria-checked={active}
+                        aria-label={`${active ? 'Desabilitar' : 'Habilitar'} ${w.name}`}
+                        className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                          active ? 'bg-moss' : 'bg-pebble'
+                        }`}
+                      >
+                        <div
+                          className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                            active ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </>
                   )}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-bark truncate">{w.name}</p>
-                  <p className="text-[11px] text-stone">
-                    {WALLET_KIND_LABELS[w.kind]}
-                    {w.kind === 'credit_card' && w.due_day ? ` • Vence dia ${w.due_day}` : ''}
-                  </p>
                 </div>
               </div>
-
-              <div className="flex items-center gap-1">
-                {confirmDeleteWalletId === w.id ? (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWallet(w.id)}
-                      className="px-2.5 py-1 rounded-lg bg-clay text-white text-[11px] font-medium"
-                    >
-                      Excluir
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteWalletId(null)}
-                      className="px-2 py-1 rounded-lg bg-sand text-stone text-[11px] font-medium"
-                    >
-                      Não
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleEditWallet(w)}
-                      className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-bark transition-colors"
-                      aria-label={`Editar ${w.name}`}
-                    >
-                      <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteWallet(w.id)}
-                      className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-clay transition-colors"
-                      aria-label={`Excluir ${w.name}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -1131,101 +1131,6 @@ export default function SettingsPage() {
             ))}
           </div>
         )}
-      </section>
-
-      {/* Integração Apple Pay */}
-      <section className="space-y-3 min-w-0">
-        <h2 className="text-stone text-xs font-medium uppercase tracking-wider px-1">
-          Integração Apple Pay
-        </h2>
-        <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-4 min-w-0 overflow-hidden">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-stone font-medium">Status</span>
-            <span
-              className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                applePayConfigured ? 'text-moss' : 'text-stone'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  applePayConfigured ? 'bg-moss' : 'bg-pebble'
-                }`}
-              />
-              {applePayConfigured ? 'Ativo' : 'Pendente de chave'}
-            </span>
-          </div>
-
-          <div className="min-w-0">
-            <label className="text-[11px] font-medium text-stone mb-1.5 block">
-              URL da API
-            </label>
-            <div className="flex items-center gap-2 min-w-0 w-full">
-              <code className="min-w-0 w-0 flex-1 text-xs bg-sand border border-pebble rounded-xl p-2.5 text-bark break-all [overflow-wrap:anywhere] font-mono">
-                {typeof window !== 'undefined'
-                  ? `${window.location.origin}/api/apple-pay`
-                  : '/api/apple-pay'}
-              </code>
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopy(
-                    typeof window !== 'undefined'
-                      ? `${window.location.origin}/api/apple-pay`
-                      : '/api/apple-pay',
-                    'url'
-                  )
-                }
-                className="w-9 h-9 flex items-center justify-center bg-bark hover:bg-soil rounded-xl text-cream transition-colors shrink-0"
-                aria-label="Copiar URL"
-              >
-                {copiedField === 'url' ? (
-                  <Check className="w-4 h-4 text-cream" strokeWidth={2} />
-                ) : (
-                  <Copy className="w-4 h-4" strokeWidth={1.8} />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {apiKey && (
-            <div className="min-w-0">
-              <label className="text-[11px] font-medium text-stone mb-1.5 block">
-                Chave API
-              </label>
-              <div className="flex items-center gap-2 min-w-0 w-full">
-                <code className="min-w-0 w-0 flex-1 text-xs bg-sand border border-pebble rounded-xl p-2.5 text-bark break-all [overflow-wrap:anywhere] font-mono">
-                  {apiKey}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(apiKey, 'key')}
-                  className="w-9 h-9 flex items-center justify-center bg-bark hover:bg-soil rounded-xl text-cream transition-colors shrink-0"
-                  aria-label="Copiar chave"
-                >
-                  {copiedField === 'key' ? (
-                    <Check className="w-4 h-4 text-cream" strokeWidth={2} />
-                  ) : (
-                    <Copy className="w-4 h-4" strokeWidth={1.8} />
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="bg-sand border border-pebble rounded-xl p-3.5 space-y-2">
-            <span className="text-xs font-semibold text-bark block">
-              Como configurar no iPhone
-            </span>
-            <ol className="text-xs text-soil space-y-1.5 list-decimal list-inside">
-              <li>Abra o app Atalhos no iPhone</li>
-              <li>Crie uma nova Automação Pessoal em Carteira e Apple Pay</li>
-              <li>Adicione a ação Obter conteúdo de URL</li>
-              <li>Configure o método POST com a URL acima</li>
-              <li>Envie o JSON com amount, merchant, api_key e user (&quot;{currentUser?.id || 'matheus'}&quot;)</li>
-              <li>Marque Executar imediatamente sem confirmação</li>
-            </ol>
-          </div>
-        </div>
       </section>
 
       {/* Processar Recorrentes */}

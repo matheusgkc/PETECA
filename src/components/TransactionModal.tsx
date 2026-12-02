@@ -9,9 +9,10 @@ import {
   AlertTriangle,
   Users,
   Wallet as WalletIcon,
+  CheckCircle2,
 } from 'lucide-react';
 import type { Transaction, TransactionFormData, Category, Wallet } from '@/lib/types';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, getTodayLocalDate } from '@/lib/utils';
 import BranchIcon from './BranchIcon';
 import CategoryIcon from './CategoryIcon';
 
@@ -41,15 +42,15 @@ export default function TransactionModal({
   const [fetchedCategories, setFetchedCategories] = useState<Category[]>([]);
   const [fetchedWallets, setFetchedWallets] = useState<Wallet[]>([]);
   const categories = providedCategories ?? fetchedCategories;
-  const wallets = providedWallets ?? fetchedWallets;
+  const allWallets = providedWallets ?? fetchedWallets;
 
   const [type, setType] = useState<'income' | 'expense'>(transaction?.type ?? initialType);
-  const [amount, setAmount] = useState(transaction?.amount?.toString() ?? '');
+  const [amount, setAmount] = useState('');
   const [description, setDescription] = useState(transaction?.description ?? '');
   const [categoryId, setCategoryId] = useState(transaction?.category_id ?? '');
   const [walletId, setWalletId] = useState(transaction?.wallet_id ?? '');
   const [date, setDate] = useState(
-    transaction?.date ?? new Date().toISOString().split('T')[0]
+    transaction?.date ?? getTodayLocalDate()
   );
   const [isFixed, setIsFixed] = useState(transaction?.is_fixed ?? false);
   const [frequency, setFrequency] = useState<FrequencyMode>(
@@ -63,6 +64,8 @@ export default function TransactionModal({
     'per_installment' | 'total'
   >('total');
   const [isShared, setIsShared] = useState(Boolean(transaction?.is_shared));
+  const [isPaid, setIsPaid] = useState(true);
+  const [isPaidTouched, setIsPaidTouched] = useState(false);
   const [notes, setNotes] = useState(transaction?.notes ?? '');
   const [showNotes, setShowNotes] = useState(Boolean(transaction?.notes));
   const [submitting, setSubmitting] = useState(false);
@@ -78,6 +81,11 @@ export default function TransactionModal({
   );
   const isMultiMonthItem = Boolean(
     transaction && (transaction.is_recurring || isProjected || isInstallmentItem)
+  );
+
+  // Only show active wallets (plus currently attached disabled wallet if editing)
+  const visibleWallets = allWallets.filter(
+    (w) => w.is_active !== false || w.id === walletId
   );
 
   useEffect(() => {
@@ -145,9 +153,15 @@ export default function TransactionModal({
 
   useEffect(() => {
     setConfirmingDelete(false);
+    setIsPaidTouched(false);
+    const todayStr = getTodayLocalDate();
     if (transaction) {
       setType(transaction.type);
-      setAmount(transaction.amount.toString());
+      const displayAmt =
+        transaction.is_shared && transaction.shared_total_amount
+          ? transaction.shared_total_amount
+          : transaction.amount;
+      setAmount(displayAmt.toString());
       setDescription(transaction.description);
       setCategoryId(transaction.category_id);
       setWalletId(transaction.wallet_id ?? '');
@@ -158,6 +172,11 @@ export default function TransactionModal({
       setInstallmentsCount(String(transaction.installment_total ?? 2));
       setInstallmentAmountMode('total');
       setIsShared(Boolean(transaction.is_shared));
+      setIsPaid(
+        transaction.id?.startsWith('projected:')
+          ? true
+          : transaction.is_paid !== false
+      );
       setNotes(transaction.notes ?? '');
       setShowNotes(Boolean(transaction.notes));
     } else {
@@ -166,13 +185,14 @@ export default function TransactionModal({
       setDescription('');
       setCategoryId('');
       setWalletId('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(todayStr);
       setIsFixed(false);
       setFrequency('single');
       setRecurrenceInterval('monthly');
       setInstallmentsCount('2');
       setInstallmentAmountMode('total');
       setIsShared(false);
+      setIsPaid(true);
       setNotes('');
       setShowNotes(false);
     }
@@ -189,10 +209,19 @@ export default function TransactionModal({
 
   useEffect(() => {
     if (!isOpen || transaction) return;
-    if (!walletId && wallets.length > 0) {
-      setWalletId(wallets[0].id);
+    const firstActive = visibleWallets[0];
+    if (!walletId && firstActive) {
+      setWalletId(firstActive.id);
     }
-  }, [isOpen, transaction, walletId, wallets]);
+  }, [isOpen, transaction, walletId, visibleWallets]);
+
+  const handleDateChange = (nextDate: string) => {
+    setDate(nextDate);
+    if (!isEditing && !isPaidTouched) {
+      const todayStr = getTodayLocalDate();
+      setIsPaid(nextDate <= todayStr);
+    }
+  };
 
   const handleTypeChange = (nextType: 'income' | 'expense') => {
     setType(nextType);
@@ -246,6 +275,7 @@ export default function TransactionModal({
       installments: isInst ? parsedInstallments : undefined,
       installment_amount_mode: isInst ? installmentAmountMode : undefined,
       is_shared: type === 'expense' ? isShared : false,
+      is_paid: isPaid,
       needs_review: false,
       notes: notes.trim() ? notes.trim() : undefined,
     };
@@ -383,11 +413,13 @@ export default function TransactionModal({
           {/* Amount */}
           <div>
             <label className="text-[11px] font-medium text-stone mb-1.5 block">
-              {frequency === 'installment' && !isEditing && !isProjected
-                ? installmentAmountMode === 'total'
-                  ? 'Valor total da compra (R$)'
-                  : 'Valor de cada parcela (R$)'
-                : 'Valor (R$)'}
+              {isShared && type === 'expense'
+                ? 'Valor total da compra no Casal (R$)'
+                : frequency === 'installment' && !isEditing && !isProjected
+                  ? installmentAmountMode === 'total'
+                    ? 'Valor total da compra (R$)'
+                    : 'Valor de cada parcela (R$)'
+                  : 'Valor (R$)'}
             </label>
             <input
               type="number"
@@ -400,6 +432,12 @@ export default function TransactionModal({
               required
               className="w-full text-center text-3xl font-semibold bg-sand border border-pebble rounded-xl px-4 py-3 text-bark placeholder:text-stone focus:outline-none focus:border-bark tabular-nums"
             />
+            {isShared && type === 'expense' && Number.isFinite(parsedAmount) && parsedAmount > 0 && (
+              <p className="text-[11px] text-moss mt-1.5 text-center tabular-nums">
+                Divisão 50/50: {formatCurrency(parsedAmount / 2, true)} no seu extrato e{' '}
+                {formatCurrency(parsedAmount / 2, true)} no da outra conta (total na aba Casal).
+              </p>
+            )}
           </div>
 
           {/* Description */}
@@ -447,14 +485,14 @@ export default function TransactionModal({
           </div>
 
           {/* Wallet */}
-          {wallets.length > 0 && (
+          {visibleWallets.length > 0 && (
             <div className="min-w-0">
               <label className="text-[11px] font-medium text-stone mb-1.5 flex items-center gap-1.5">
                 <WalletIcon size={12} strokeWidth={1.8} />
                 <span>Conta / Cartão</span>
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {wallets.map((w) => {
+                {visibleWallets.map((w) => {
                   const selected = walletId === w.id;
                   return (
                     <button
@@ -482,18 +520,45 @@ export default function TransactionModal({
           {/* Date */}
           <div className="min-w-0 w-full overflow-hidden">
             <label className="text-[11px] font-medium text-stone mb-1.5 block">
-              Data
+              Data (vencimento / lançamento)
             </label>
             <input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => handleDateChange(e.target.value)}
               className="w-full min-w-0 max-w-full h-[44px] appearance-none bg-sand border border-pebble rounded-xl px-4 py-2.5 text-base sm:text-sm text-bark focus:outline-none focus:border-bark"
             />
           </div>
 
           {/* Switches & Frequency */}
           <div className="bg-sand border border-pebble rounded-xl divide-y divide-pebble">
+            <div className="flex items-center justify-between px-4 py-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 size={14} className="text-moss shrink-0" strokeWidth={1.8} />
+                <span className="text-xs font-medium text-bark">
+                  {type === 'income' ? 'Já recebido' : 'Já pago'}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPaid}
+                onClick={() => {
+                  setIsPaidTouched(true);
+                  setIsPaid((prev) => !prev);
+                }}
+                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 ${
+                  isPaid ? 'bg-moss' : 'bg-pebble'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                    isPaid ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
             {type === 'expense' && (
               <>
                 <div className="flex items-center justify-between px-4 py-3">
@@ -519,7 +584,7 @@ export default function TransactionModal({
                   <div className="flex items-center gap-2 min-w-0">
                     <Users size={14} className="text-stone shrink-0" strokeWidth={1.8} />
                     <span className="text-xs font-medium text-bark truncate">
-                      Dividir 50/50 (Matheus & Julia)
+                      Dividir 50/50 (Casal)
                     </span>
                   </div>
                   <button
@@ -741,7 +806,9 @@ export default function TransactionModal({
                     ? `Atenção: este é um lançamento parcelado (${transaction?.installment_number ?? 1}/${transaction?.installment_total ?? '?'}). Ao remover, ele será excluído deste e de todos os outros meses também.`
                     : isMultiMonthItem
                       ? 'Atenção: este é um lançamento recorrente. Ao remover, ele será excluído deste mês e de todos os outros meses também.'
-                      : 'Tem certeza que deseja excluir esta transação?'}
+                      : transaction?.is_shared
+                        ? 'Atenção: este lançamento é compartilhado (Casal). Ao excluir, ele será removido do seu extrato, do outro perfil e da aba Casal.'
+                        : 'Tem certeza que deseja excluir esta transação?'}
                 </p>
               </div>
               <div className="flex gap-2">

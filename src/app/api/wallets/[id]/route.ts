@@ -27,6 +27,9 @@ export async function PUT(
     if (body.due_day !== undefined) {
       updates.due_day = body.due_day ? Number(body.due_day) : null;
     }
+    if (typeof body.is_active === 'boolean') {
+      updates.is_active = body.is_active;
+    }
 
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);

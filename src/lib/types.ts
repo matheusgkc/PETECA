@@ -1,5 +1,7 @@
 export type WalletKind = 'checking' | 'cash' | 'credit_card' | 'savings';
 
+export type PaymentStatus = 'paid' | 'overdue' | 'upcoming';
+
 export interface Wallet {
   id: string;
   name: string;
@@ -8,6 +10,7 @@ export interface Wallet {
   initial_balance: number;
   closing_day?: number | null;
   due_day?: number | null;
+  is_active?: boolean;
   current_balance?: number;
   current_invoice?: number;
   created_at?: string;
@@ -45,6 +48,9 @@ export interface Transaction {
   is_shared?: boolean;
   shared_paid_by?: string | null;
   shared_split_ratio?: number | null;
+  shared_group_id?: string | null;
+  shared_total_amount?: number | null;
+  is_paid?: boolean;
   needs_review?: boolean;
   source: 'manual' | 'apple_pay' | 'recurring' | 'import';
   notes: string | null;
@@ -109,6 +115,7 @@ export interface TransactionFormData {
   installments?: number;
   installment_amount_mode?: 'per_installment' | 'total';
   is_shared?: boolean;
+  is_paid?: boolean;
   needs_review?: boolean;
   notes?: string;
 }

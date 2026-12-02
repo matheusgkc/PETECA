@@ -11,6 +11,7 @@ create table wallets (
   initial_balance decimal(12,2) not null default 0.00,
   closing_day integer,
   due_day integer,
+  is_active boolean not null default true,
   created_at timestamptz default now()
 );
 
@@ -85,6 +86,9 @@ create table transactions (
   is_shared boolean not null default false,
   shared_paid_by text,
   shared_split_ratio decimal(5,4) not null default 0.5000,
+  shared_group_id uuid,
+  shared_total_amount decimal(12,2),
+  is_paid boolean not null default true,
   needs_review boolean not null default false,
   source text default 'manual' check (source in ('manual', 'apple_pay', 'recurring', 'import')),
   notes text,
@@ -164,6 +168,8 @@ create index idx_transactions_category on transactions(category_id);
 create index idx_transactions_wallet on transactions(wallet_id);
 create index idx_transactions_installment_group on transactions(installment_group_id);
 create index idx_transactions_shared on transactions(is_shared, date);
+create index idx_transactions_shared_group on transactions(shared_group_id);
+create index idx_transactions_paid_date on transactions(user_id, is_paid, date);
 create index idx_transactions_review on transactions(user_id, needs_review);
 create index idx_transactions_merchant on transactions(merchant);
 create index idx_merchant_categories_user_name on merchant_categories(user_id, merchant_name);

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
-import { getSessionUserFromRequest } from '@/lib/auth';
+import { getSessionUserFromRequest, type UserId } from '@/lib/auth';
 import { getUserStore, saveUserStores } from '@/lib/mock-data';
 import {
   calculateNextDate,
+  getBrazilTodayDate,
   syncAndMaterializeRecurring,
   projectRecurringForPeriod,
   registerRecurringTemplateForTransaction,
@@ -12,6 +13,17 @@ import {
   deleteRecurringSeries,
 } from '@/lib/recurring';
 import type { Transaction, Wallet } from '@/lib/types';
+
+function getPartnerId(userId: UserId): UserId {
+  return userId === 'matheus' ? 'julia' : 'matheus';
+}
+
+function splitHalf(totalAmount: number): [number, number] {
+  const totalCents = Math.round(totalAmount * 100);
+  const firstHalf = Math.round(totalCents / 2);
+  const secondHalf = totalCents - firstHalf;
+  return [firstHalf / 100, secondHalf / 100];
+}
 
 function splitInstallments(totalAmount: number, count: number): number[] {
   const totalCents = Math.round(totalAmount * 100);
@@ -28,6 +40,67 @@ function attachWallets(list: Transaction[], wallets: Wallet[]): Transaction[] {
   const walletMap = new Map(wallets.map((w) => [w.id, w]));
   return list.map((t) =>
     t.wallet_id && !t.wallet ? { ...t, wallet: walletMap.get(t.wallet_id) } : t
+  );
+}
+
+async function resolvePartnerCategoryIdSupabase(
+  supabase: ReturnType<typeof createServerClient>,
+  userId: UserId,
+  partnerId: UserId,
+  sourceCategoryId: string | null
+): Promise<string | null> {
+  const { data: partnerCats } = await supabase
+    .from('categories')
+    .select('id, name, type')
+    .eq('user_id', partnerId)
+    .eq('type', 'expense');
+
+  if (!partnerCats || partnerCats.length === 0) return null;
+
+  if (sourceCategoryId) {
+    const { data: srcCat } = await supabase
+      .from('categories')
+      .select('name')
+      .eq('id', sourceCategoryId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (srcCat?.name) {
+      const exact = partnerCats.find(
+        (c) => c.name.trim().toLowerCase() === srcCat.name.trim().toLowerCase()
+      );
+      if (exact) return exact.id;
+    }
+  }
+
+  const fallback =
+    partnerCats.find((c) => c.name.trim().toLowerCase() === 'outros') ||
+    partnerCats[0];
+  return fallback?.id || null;
+}
+
+function resolvePartnerCategoryMock(
+  userId: UserId,
+  partnerId: UserId,
+  sourceCategoryId: string | null
+) {
+  const userStore = getUserStore(userId);
+  const partnerStore = getUserStore(partnerId);
+  const partnerExpenseCats = partnerStore.categories.filter((c) => c.type === 'expense');
+
+  if (sourceCategoryId) {
+    const src = userStore.categories.find((c) => c.id === sourceCategoryId);
+    if (src) {
+      const match = partnerExpenseCats.find(
+        (c) => c.name.trim().toLowerCase() === src.name.trim().toLowerCase()
+      );
+      if (match) return match;
+    }
+  }
+
+  return (
+    partnerExpenseCats.find((c) => c.name.trim().toLowerCase() === 'outros') ||
+    partnerExpenseCats[0]
   );
 }
 
@@ -83,8 +156,7 @@ export async function GET(request: NextRequest) {
       );
 
       combined.sort((a, b) => {
-        const dateCmp = b.date.localeCompare(a.date);
-        if (dateCmp !== 0) return dateCmp;
+        if (a.date !== b.date) return a.date < b.date ? 1 : -1;
         return (b.time || '').localeCompare(a.time || '');
       });
 
@@ -130,11 +202,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: txRes.error.message }, { status: 500 });
     }
 
-    const wallets: Wallet[] = walletsRes.error ? [] : (walletsRes.data || []);
+    const wallets: Wallet[] = walletsRes.error ? [] : walletsRes.data || [];
 
     const realTransactions: Transaction[] = (txRes.data || []).map((t) => ({
       ...t,
       amount: Number(t.amount),
+      shared_total_amount:
+        t.shared_total_amount !== null && t.shared_total_amount !== undefined
+          ? Number(t.shared_total_amount)
+          : null,
+      is_paid: t.is_paid !== false,
     }));
 
     const projectedAll = projectRecurringForPeriod(
@@ -148,8 +225,7 @@ export async function GET(request: NextRequest) {
       [...realTransactions, ...projectedFiltered],
       wallets
     ).sort((a, b) => {
-      const dateCmp = b.date.localeCompare(a.date);
-      if (dateCmp !== 0) return dateCmp;
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
       return (b.time || '').localeCompare(a.time || '');
     });
 
@@ -186,10 +262,12 @@ export async function POST(request: NextRequest) {
       installment_amount_mode,
       wallet_id,
       is_shared,
+      is_paid,
       needs_review,
       ...transactionData
     } = body;
 
+    const todayStr = getBrazilTodayDate();
     const cleanMerchant = typeof merchant === 'string' ? merchant.trim() : null;
     const isFixedNormalized =
       transactionData.type === 'expense' ? Boolean(transactionData.is_fixed) : false;
@@ -206,10 +284,12 @@ export async function POST(request: NextRequest) {
       | 'weekly'
       | 'monthly'
       | 'yearly';
-    const txDate = transactionData.date || new Date().toISOString().split('T')[0];
+    const txDate = transactionData.date || todayStr;
     const baseAmount = Number(transactionData.amount);
     const cleanWalletId = typeof wallet_id === 'string' && wallet_id ? wallet_id : null;
-    const isSharedFlag = Boolean(is_shared);
+    const isSharedFlag = transactionData.type === 'expense' && Boolean(is_shared);
+    const baseIsPaid =
+      typeof is_paid === 'boolean' ? is_paid : txDate <= todayStr;
 
     const installmentAmounts =
       totalInstallments > 1
@@ -219,6 +299,8 @@ export async function POST(request: NextRequest) {
         : [baseAmount];
 
     const installmentGroupId = totalInstallments > 1 ? uuidv4() : null;
+    const partnerInstallmentGroupId =
+      totalInstallments > 1 && isSharedFlag ? uuidv4() : null;
     const anchorDay = Number(txDate.split('-')[2]) || 1;
 
     const installmentDates: string[] = [txDate];
@@ -228,28 +310,44 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const partnerId = getPartnerId(user.id);
+
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
+      const partnerStore = getUserStore(partnerId);
       const cat = store.categories.find((c) => c.id === transactionData.category_id);
+      const partnerCat = isSharedFlag
+        ? resolvePartnerCategoryMock(user.id, partnerId, transactionData.category_id || null)
+        : undefined;
       const wallet = cleanWalletId
         ? store.wallets.find((w) => w.id === cleanWalletId)
         : undefined;
 
       const createdList: Transaction[] = [];
       for (let i = 0; i < totalInstallments; i++) {
+        const d = installmentDates[i];
+        const fullAmount = installmentAmounts[i];
+        const [myShare, partnerShare] = isSharedFlag
+          ? splitHalf(fullAmount)
+          : [fullAmount, 0];
+        const sharedGroupId = isSharedFlag ? uuidv4() : null;
+        const paidFlag = i === 0 ? baseIsPaid : d <= todayStr ? baseIsPaid : false;
+        const txTime = transactionData.time || new Date().toTimeString().split(' ')[0];
+        const desc = transactionData.description || cleanMerchant || 'Sem descrição';
+
         const newTx: Transaction = {
           id: `tx-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
           user_id: user.id,
           type: transactionData.type,
-          amount: installmentAmounts[i],
-          description: transactionData.description || cleanMerchant || 'Sem descrição',
+          amount: myShare,
+          description: desc,
           category_id: transactionData.category_id || '',
           category: cat,
           wallet_id: cleanWalletId,
           wallet,
           merchant: cleanMerchant,
-          date: installmentDates[i],
-          time: transactionData.time || new Date().toTimeString().split(' ')[0],
+          date: d,
+          time: txTime,
           is_fixed: isFixedNormalized,
           is_recurring: isRecurring,
           recurrence_interval: isRecurring ? interval : null,
@@ -260,6 +358,9 @@ export async function POST(request: NextRequest) {
           is_shared: isSharedFlag,
           shared_paid_by: isSharedFlag ? user.id : null,
           shared_split_ratio: 0.5,
+          shared_group_id: sharedGroupId,
+          shared_total_amount: isSharedFlag ? fullAmount : null,
+          is_paid: paidFlag,
           needs_review: Boolean(needs_review),
           source: transactionData.source || 'manual',
           notes: transactionData.notes || null,
@@ -268,6 +369,20 @@ export async function POST(request: NextRequest) {
         };
         store.transactions.unshift(newTx);
         createdList.push(newTx);
+
+        if (isSharedFlag && sharedGroupId) {
+          partnerStore.transactions.unshift({
+            ...newTx,
+            id: `tx-p-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            user_id: partnerId,
+            amount: partnerShare,
+            category_id: partnerCat?.id || '',
+            category: partnerCat,
+            wallet_id: null,
+            wallet: undefined,
+            installment_group_id: partnerInstallmentGroupId,
+          });
+        }
       }
 
       if (cleanMerchant && transactionData.category_id) {
@@ -306,38 +421,97 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createServerClient();
-    const rowsToInsert = installmentDates.map((d, i) => ({
-      type: transactionData.type,
-      amount: installmentAmounts[i],
-      description: transactionData.description || cleanMerchant || 'Sem descrição',
-      category_id: transactionData.category_id || null,
-      wallet_id: cleanWalletId,
-      merchant: cleanMerchant || null,
-      date: d,
-      time: transactionData.time || undefined,
-      is_fixed: isFixedNormalized,
-      is_recurring: isRecurring,
-      recurrence_interval: isRecurring ? interval : null,
-      recurrence_day: isRecurring ? anchorDay : null,
-      installment_group_id: installmentGroupId,
-      installment_number: totalInstallments > 1 ? i + 1 : null,
-      installment_total: totalInstallments > 1 ? totalInstallments : null,
-      is_shared: isSharedFlag,
-      shared_paid_by: isSharedFlag ? user.id : null,
-      shared_split_ratio: 0.5,
-      needs_review: Boolean(needs_review),
-      source: transactionData.source || 'manual',
-      notes: transactionData.notes || null,
-      user_id: user.id,
-    }));
+    const partnerCategoryId = isSharedFlag
+      ? await resolvePartnerCategoryIdSupabase(
+          supabase,
+          user.id,
+          partnerId,
+          transactionData.category_id || null
+        )
+      : null;
+
+    const creatorRows: Record<string, unknown>[] = [];
+    const partnerRows: Record<string, unknown>[] = [];
+
+    installmentDates.forEach((d, i) => {
+      const fullAmount = installmentAmounts[i];
+      const [myShare, partnerShare] = isSharedFlag
+        ? splitHalf(fullAmount)
+        : [fullAmount, 0];
+      const sharedGroupId = isSharedFlag ? uuidv4() : null;
+      const paidFlag = i === 0 ? baseIsPaid : d <= todayStr ? baseIsPaid : false;
+      const desc = transactionData.description || cleanMerchant || 'Sem descrição';
+
+      creatorRows.push({
+        type: transactionData.type,
+        amount: myShare,
+        description: desc,
+        category_id: transactionData.category_id || null,
+        wallet_id: cleanWalletId,
+        merchant: cleanMerchant || null,
+        date: d,
+        time: transactionData.time || undefined,
+        is_fixed: isFixedNormalized,
+        is_recurring: isRecurring,
+        recurrence_interval: isRecurring ? interval : null,
+        recurrence_day: isRecurring ? anchorDay : null,
+        installment_group_id: installmentGroupId,
+        installment_number: totalInstallments > 1 ? i + 1 : null,
+        installment_total: totalInstallments > 1 ? totalInstallments : null,
+        is_shared: isSharedFlag,
+        shared_paid_by: isSharedFlag ? user.id : null,
+        shared_split_ratio: 0.5,
+        shared_group_id: sharedGroupId,
+        shared_total_amount: isSharedFlag ? fullAmount : null,
+        is_paid: paidFlag,
+        needs_review: Boolean(needs_review),
+        source: transactionData.source || 'manual',
+        notes: transactionData.notes || null,
+        user_id: user.id,
+      });
+
+      if (isSharedFlag && sharedGroupId) {
+        partnerRows.push({
+          type: transactionData.type,
+          amount: partnerShare,
+          description: desc,
+          category_id: partnerCategoryId,
+          wallet_id: null,
+          merchant: cleanMerchant || null,
+          date: d,
+          time: transactionData.time || undefined,
+          is_fixed: isFixedNormalized,
+          is_recurring: false,
+          recurrence_interval: null,
+          recurrence_day: null,
+          installment_group_id: partnerInstallmentGroupId,
+          installment_number: totalInstallments > 1 ? i + 1 : null,
+          installment_total: totalInstallments > 1 ? totalInstallments : null,
+          is_shared: true,
+          shared_paid_by: user.id,
+          shared_split_ratio: 0.5,
+          shared_group_id: sharedGroupId,
+          shared_total_amount: fullAmount,
+          is_paid: paidFlag,
+          needs_review: false,
+          source: transactionData.source || 'manual',
+          notes: transactionData.notes || null,
+          user_id: partnerId,
+        });
+      }
+    });
 
     const { data: insertedRows, error } = await supabase
       .from('transactions')
-      .insert(rowsToInsert)
+      .insert(creatorRows)
       .select('*, category:categories(*)');
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    if (partnerRows.length > 0) {
+      await supabase.from('transactions').insert(partnerRows);
     }
 
     const firstTx = insertedRows[0];
@@ -416,90 +590,269 @@ export async function PUT(request: NextRequest) {
 
     if (updates.type === 'income') {
       updates.is_fixed = false;
+      updates.is_shared = false;
     }
     if ('wallet_id' in updates && !updates.wallet_id) {
       updates.wallet_id = null;
-    }
-    if ('is_shared' in updates) {
-      updates.is_shared = Boolean(updates.is_shared);
-      updates.shared_paid_by = updates.is_shared ? user.id : null;
     }
     if (!('needs_review' in updates)) {
       updates.needs_review = false;
     }
 
+    const partnerId = getPartnerId(user.id);
+
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
+      const partnerStore = getUserStore(partnerId);
       const idx = store.transactions.findIndex((t) => t.id === id);
-      if (idx !== -1) {
-        const prevTx = store.transactions[idx];
-        const cat = updates.category_id
-          ? store.categories.find((c) => c.id === updates.category_id)
-          : prevTx.category;
-        const wallet =
-          'wallet_id' in updates
-            ? updates.wallet_id
-              ? store.wallets.find((w) => w.id === updates.wallet_id)
-              : undefined
-            : prevTx.wallet;
-        store.transactions[idx] = {
-          ...prevTx,
-          ...updates,
-          category: cat,
-          wallet,
+      if (idx === -1) {
+        return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
+      }
+
+      const prevTx = store.transactions[idx];
+      const nextIsShared =
+        'is_shared' in updates
+          ? updates.type === 'income'
+            ? false
+            : Boolean(updates.is_shared)
+          : Boolean(prevTx.is_shared);
+
+      const nextType = updates.type ?? prevTx.type;
+      const incomingAmount =
+        updates.amount !== undefined
+          ? Number(updates.amount)
+          : Number(prevTx.shared_total_amount ?? prevTx.amount);
+
+      const cat = updates.category_id
+        ? store.categories.find((c) => c.id === updates.category_id)
+        : prevTx.category;
+      const wallet =
+        'wallet_id' in updates
+          ? updates.wallet_id
+            ? store.wallets.find((w) => w.id === updates.wallet_id)
+            : undefined
+          : prevTx.wallet;
+
+      let sharedGroupId = prevTx.shared_group_id ?? null;
+      let sharedTotalAmount: number | null = prevTx.shared_total_amount ?? null;
+      let sharedPaidBy: string | null = prevTx.shared_paid_by ?? null;
+      let nextMyAmount =
+        updates.amount !== undefined ? Number(updates.amount) : Number(prevTx.amount);
+
+      if (nextIsShared && nextType === 'expense') {
+        const [myShare, partnerShare] = splitHalf(incomingAmount);
+        if (!sharedGroupId) sharedGroupId = uuidv4();
+        sharedTotalAmount = incomingAmount;
+        sharedPaidBy = prevTx.shared_paid_by || user.id;
+        nextMyAmount = myShare;
+
+        const partnerCat = resolvePartnerCategoryMock(
+          user.id,
+          partnerId,
+          updates.category_id || prevTx.category_id || null
+        );
+        const partnerIdx = partnerStore.transactions.findIndex(
+          (t) => t.shared_group_id === sharedGroupId
+        );
+
+        const partnerUpdates: Partial<Transaction> = {
+          description: updates.description ?? prevTx.description,
+          date: updates.date ?? prevTx.date,
+          is_fixed: updates.is_fixed ?? prevTx.is_fixed,
+          is_paid: 'is_paid' in updates ? Boolean(updates.is_paid) : prevTx.is_paid !== false,
+          notes: 'notes' in updates ? updates.notes : prevTx.notes,
+          amount: partnerShare,
+          shared_total_amount: incomingAmount,
+          shared_paid_by: sharedPaidBy,
+          is_shared: true,
+          shared_group_id: sharedGroupId,
+          category_id: partnerCat?.id || '',
+          category: partnerCat,
           updated_at: new Date().toISOString(),
         };
-        const updated = store.transactions[idx];
 
-        const merchantName = updated.merchant || prevTx.merchant;
-        if (merchantName && updated.category_id) {
-          const mc = store.merchantCategories.find(
-            (m) => m.merchant_name.toLowerCase() === merchantName.toLowerCase()
-          );
-          if (mc) {
-            mc.category_id = updated.category_id;
-          } else {
-            store.merchantCategories.push({
-              id: `mc-${Date.now()}`,
-              merchant_name: merchantName,
-              category_id: updated.category_id,
-              usage_count: 1,
-            });
-          }
+        if (partnerIdx !== -1) {
+          partnerStore.transactions[partnerIdx] = {
+            ...partnerStore.transactions[partnerIdx],
+            ...partnerUpdates,
+          };
+        } else {
+          partnerStore.transactions.unshift({
+            ...prevTx,
+            ...partnerUpdates,
+            id: `tx-p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            user_id: partnerId,
+            wallet_id: null,
+            wallet: undefined,
+            is_recurring: false,
+            recurrence_interval: null,
+          } as Transaction);
         }
-
-        saveUserStores();
-
-        if (updated.is_recurring && updated.recurrence_interval) {
-          await registerRecurringTemplateForTransaction(user.id, {
-            type: updated.type,
-            amount: Number(updated.amount),
-            description: updated.description,
-            category_id: updated.category_id || null,
-            wallet_id: updated.wallet_id || null,
-            date: updated.date,
-            recurrence_interval: updated.recurrence_interval,
-          });
-        } else if (prevTx.is_recurring && updates.is_recurring === false) {
-          await deactivateMatchingRecurringTemplate(user.id, prevTx);
-        }
-
-        return NextResponse.json(updated);
+      } else if (prevTx.shared_group_id && !nextIsShared) {
+        partnerStore.transactions = partnerStore.transactions.filter(
+          (t) => t.shared_group_id !== prevTx.shared_group_id
+        );
+        sharedGroupId = null;
+        sharedTotalAmount = null;
+        sharedPaidBy = null;
+        nextMyAmount = incomingAmount;
       }
-      return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
+
+      store.transactions[idx] = {
+        ...prevTx,
+        ...updates,
+        amount: nextMyAmount,
+        is_shared: nextIsShared,
+        shared_group_id: sharedGroupId,
+        shared_total_amount: sharedTotalAmount,
+        shared_paid_by: sharedPaidBy,
+        category: cat,
+        wallet,
+        updated_at: new Date().toISOString(),
+      };
+      const updated = store.transactions[idx];
+
+      const merchantName = updated.merchant || prevTx.merchant;
+      if (merchantName && updated.category_id) {
+        const mc = store.merchantCategories.find(
+          (m) => m.merchant_name.toLowerCase() === merchantName.toLowerCase()
+        );
+        if (mc) {
+          mc.category_id = updated.category_id;
+        } else {
+          store.merchantCategories.push({
+            id: `mc-${Date.now()}`,
+            merchant_name: merchantName,
+            category_id: updated.category_id,
+            usage_count: 1,
+          });
+        }
+      }
+
+      saveUserStores();
+
+      if (updated.is_recurring && updated.recurrence_interval) {
+        await registerRecurringTemplateForTransaction(user.id, {
+          type: updated.type,
+          amount: Number(updated.amount),
+          description: updated.description,
+          category_id: updated.category_id || null,
+          wallet_id: updated.wallet_id || null,
+          date: updated.date,
+          recurrence_interval: updated.recurrence_interval,
+        });
+      } else if (prevTx.is_recurring && updates.is_recurring === false) {
+        await deactivateMatchingRecurringTemplate(user.id, prevTx);
+      }
+
+      return NextResponse.json(updated);
     }
 
     const supabase = createServerClient();
     const { data: prevTx } = await supabase
       .from('transactions')
-      .select('id, type, description, merchant, is_recurring, recurrence_interval')
+      .select('*')
       .eq('id', id)
       .eq('user_id', user.id)
       .maybeSingle();
 
+    if (!prevTx) {
+      return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
+    }
+
+    const nextIsShared =
+      'is_shared' in updates
+        ? updates.type === 'income'
+          ? false
+          : Boolean(updates.is_shared)
+        : Boolean(prevTx.is_shared);
+    const nextType = updates.type ?? prevTx.type;
+    const incomingAmount =
+      updates.amount !== undefined
+        ? Number(updates.amount)
+        : Number(prevTx.shared_total_amount ?? prevTx.amount);
+
+    const creatorUpdates: Record<string, unknown> = {
+      ...updates,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (nextIsShared && nextType === 'expense') {
+      const [myShare, partnerShare] = splitHalf(incomingAmount);
+      const sharedGroupId = prevTx.shared_group_id || uuidv4();
+      const sharedPaidBy = prevTx.shared_paid_by || user.id;
+
+      creatorUpdates.amount = myShare;
+      creatorUpdates.is_shared = true;
+      creatorUpdates.shared_group_id = sharedGroupId;
+      creatorUpdates.shared_total_amount = incomingAmount;
+      creatorUpdates.shared_paid_by = sharedPaidBy;
+
+      const partnerCatId = await resolvePartnerCategoryIdSupabase(
+        supabase,
+        user.id,
+        partnerId,
+        updates.category_id ?? prevTx.category_id ?? null
+      );
+
+      const { data: existingPartner } = await supabase
+        .from('transactions')
+        .select('id')
+        .eq('user_id', partnerId)
+        .eq('shared_group_id', sharedGroupId)
+        .maybeSingle();
+
+      const partnerPayload: Record<string, unknown> = {
+        type: nextType,
+        amount: partnerShare,
+        description: updates.description ?? prevTx.description,
+        category_id: partnerCatId,
+        date: updates.date ?? prevTx.date,
+        is_fixed: updates.is_fixed ?? prevTx.is_fixed,
+        is_paid: 'is_paid' in updates ? Boolean(updates.is_paid) : prevTx.is_paid !== false,
+        notes: 'notes' in updates ? updates.notes : prevTx.notes,
+        is_shared: true,
+        shared_paid_by: sharedPaidBy,
+        shared_split_ratio: 0.5,
+        shared_group_id: sharedGroupId,
+        shared_total_amount: incomingAmount,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (existingPartner?.id) {
+        await supabase
+          .from('transactions')
+          .update(partnerPayload)
+          .eq('id', existingPartner.id)
+          .eq('user_id', partnerId);
+      } else {
+        await supabase.from('transactions').insert({
+          ...partnerPayload,
+          user_id: partnerId,
+          wallet_id: null,
+          merchant: prevTx.merchant,
+          time: prevTx.time,
+          source: prevTx.source || 'manual',
+          is_recurring: false,
+        });
+      }
+    } else if (prevTx.shared_group_id && !nextIsShared) {
+      await supabase
+        .from('transactions')
+        .delete()
+        .eq('user_id', partnerId)
+        .eq('shared_group_id', prevTx.shared_group_id);
+
+      creatorUpdates.amount = incomingAmount;
+      creatorUpdates.is_shared = false;
+      creatorUpdates.shared_group_id = null;
+      creatorUpdates.shared_total_amount = null;
+      creatorUpdates.shared_paid_by = null;
+    }
+
     const { data: transaction, error } = await supabase
       .from('transactions')
-      .update({ ...updates, updated_at: new Date().toISOString() })
+      .update(creatorUpdates)
       .eq('id', id)
       .eq('user_id', user.id)
       .select('*, category:categories(*)')
@@ -552,6 +905,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({
       ...transaction,
       amount: Number(transaction.amount),
+      is_paid: transaction.is_paid !== false,
     });
   } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -576,7 +930,6 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // Support deleting a projected future recurring item directly
     if (id.startsWith('projected:')) {
       const parts = id.split(':');
       const tplId = parts[1];
@@ -586,17 +939,34 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
+    const partnerId = getPartnerId(user.id);
+
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
+      const partnerStore = getUserStore(partnerId);
       const target = store.transactions.find((t) => t.id === id);
       if (!target) {
         return NextResponse.json({ success: true });
       }
 
       if (scope === 'all' && target.installment_group_id) {
+        const sharedGroupsToRemove = new Set(
+          store.transactions
+            .filter(
+              (t) =>
+                t.installment_group_id === target.installment_group_id &&
+                t.shared_group_id
+            )
+            .map((t) => t.shared_group_id!)
+        );
         store.transactions = store.transactions.filter(
           (t) => t.installment_group_id !== target.installment_group_id
         );
+        if (sharedGroupsToRemove.size > 0) {
+          partnerStore.transactions = partnerStore.transactions.filter(
+            (t) => !t.shared_group_id || !sharedGroupsToRemove.has(t.shared_group_id)
+          );
+        }
         saveUserStores();
       } else if (scope === 'all' && target.is_recurring) {
         await deleteRecurringSeries(user.id, {
@@ -606,6 +976,11 @@ export async function DELETE(request: NextRequest) {
         });
       } else {
         store.transactions = store.transactions.filter((t) => t.id !== id);
+        if (target.shared_group_id) {
+          partnerStore.transactions = partnerStore.transactions.filter(
+            (t) => t.shared_group_id !== target.shared_group_id
+          );
+        }
         saveUserStores();
         if (target.is_recurring && target.source !== 'recurring') {
           await deactivateMatchingRecurringTemplate(user.id, target);
@@ -618,7 +993,7 @@ export async function DELETE(request: NextRequest) {
     const { data: existing } = await supabase
       .from('transactions')
       .select(
-        'id, type, description, is_recurring, recurrence_interval, source, installment_group_id'
+        'id, type, description, is_recurring, recurrence_interval, source, installment_group_id, shared_group_id'
       )
       .eq('id', id)
       .eq('user_id', user.id)
@@ -629,6 +1004,17 @@ export async function DELETE(request: NextRequest) {
     }
 
     if (scope === 'all' && existing.installment_group_id) {
+      const { data: groupRows } = await supabase
+        .from('transactions')
+        .select('shared_group_id')
+        .eq('user_id', user.id)
+        .eq('installment_group_id', existing.installment_group_id)
+        .not('shared_group_id', 'is', null);
+
+      const sharedGroupIds = (groupRows || [])
+        .map((r) => r.shared_group_id)
+        .filter(Boolean);
+
       const { error } = await supabase
         .from('transactions')
         .delete()
@@ -637,6 +1023,14 @@ export async function DELETE(request: NextRequest) {
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      if (sharedGroupIds.length > 0) {
+        await supabase
+          .from('transactions')
+          .delete()
+          .eq('user_id', partnerId)
+          .in('shared_group_id', sharedGroupIds);
       }
       return NextResponse.json({ success: true });
     }
@@ -658,6 +1052,14 @@ export async function DELETE(request: NextRequest) {
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    if (existing.shared_group_id) {
+      await supabase
+        .from('transactions')
+        .delete()
+        .eq('user_id', partnerId)
+        .eq('shared_group_id', existing.shared_group_id);
     }
 
     if (existing.is_recurring && existing.source !== 'recurring') {
