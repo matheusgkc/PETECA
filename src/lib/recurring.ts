@@ -65,7 +65,24 @@ function txDayKey(description: string, type: string, date: string): string {
   return `${type}::${description.trim().toLowerCase()}::${date}`;
 }
 
+const syncInFlight = new Map<UserId, Promise<RecurringTemplate[]>>();
+
 export async function syncAndMaterializeRecurring(
+  userId: UserId
+): Promise<RecurringTemplate[]> {
+  const existing = syncInFlight.get(userId);
+  if (existing) {
+    return existing;
+  }
+
+  const run = runSyncAndMaterializeRecurring(userId).finally(() => {
+    syncInFlight.delete(userId);
+  });
+  syncInFlight.set(userId, run);
+  return run;
+}
+
+async function runSyncAndMaterializeRecurring(
   userId: UserId
 ): Promise<RecurringTemplate[]> {
   const today = getBrazilTodayDate();

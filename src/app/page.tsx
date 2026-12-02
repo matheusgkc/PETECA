@@ -347,8 +347,8 @@ export default function Dashboard() {
     return { actualTotals: actual, fullTotals: full };
   }, [transactions, isOngoingMonth, todayStr]);
 
-  const projectedMonthBalance = isOngoingMonth
-    ? fullTotals.income - fullTotals.expense
+  const realizedMonthBalance = isOngoingMonth
+    ? actualTotals.income - actualTotals.expense
     : null;
 
   return (
@@ -427,10 +427,10 @@ export default function Dashboard() {
         <LoadingSkeleton type="card" />
       ) : (
         <BalanceCard
-          income={actualTotals.income}
-          expense={actualTotals.expense}
-          balance={actualTotals.income - actualTotals.expense}
-          projectedBalance={projectedMonthBalance}
+          income={fullTotals.income}
+          expense={fullTotals.expense}
+          balance={fullTotals.income - fullTotals.expense}
+          realizedBalance={realizedMonthBalance}
           showToggle={false}
         />
       )}
