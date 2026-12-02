@@ -16,7 +16,6 @@ import {
   Bookmark,
   Link2,
   ExternalLink,
-  RefreshCw,
   TrendingDown,
   Package,
   Pencil,
@@ -126,7 +125,6 @@ export default function SharedPage() {
   const [wishUrl, setWishUrl] = useState('');
   const [wishTitle, setWishTitle] = useState('');
   const [wishPrice, setWishPrice] = useState('');
-  const [wishTargetPrice, setWishTargetPrice] = useState('');
   const [wishImageUrl, setWishImageUrl] = useState('');
   const [wishStoreName, setWishStoreName] = useState('');
   const [wishPriority, setWishPriority] = useState<WishlistPriority>('media');
@@ -135,8 +133,6 @@ export default function SharedPage() {
   const [fetchingPreview, setFetchingPreview] = useState(false);
   const [previewNotice, setPreviewNotice] = useState<string | null>(null);
   const [savingWish, setSavingWish] = useState(false);
-  const [refreshingAll, setRefreshingAll] = useState(false);
-  const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [confirmDeleteWishId, setConfirmDeleteWishId] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
@@ -247,7 +243,6 @@ export default function SharedPage() {
     setWishUrl('');
     setWishTitle('');
     setWishPrice('');
-    setWishTargetPrice('');
     setWishImageUrl('');
     setWishStoreName('');
     setWishPriority('media');
@@ -302,14 +297,12 @@ export default function SharedPage() {
     setSavingWish(true);
     try {
       const parsedPrice = parseFloat(wishPrice.replace(',', '.'));
-      const parsedTarget = parseFloat(wishTargetPrice.replace(',', '.'));
       const payload = {
         title: wishTitle.trim(),
         url: wishUrl.trim() || null,
         image_url: wishImageUrl.trim() || null,
         store_name: wishStoreName.trim() || null,
         current_price: Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : null,
-        target_price: Number.isFinite(parsedTarget) && parsedTarget > 0 ? parsedTarget : null,
         priority: wishPriority,
         notes: wishNotes.trim() || null,
       };
@@ -336,37 +329,14 @@ export default function SharedPage() {
     setWishUrl(item.url || '');
     setWishTitle(item.title);
     setWishPrice(item.current_price ? String(item.current_price) : '');
-    setWishTargetPrice(item.target_price ? String(item.target_price) : '');
     setWishImageUrl(item.image_url || '');
     setWishStoreName(item.store_name || '');
     setWishPriority(item.priority || 'media');
     setWishNotes(item.notes || '');
     setPreviewNotice(null);
     setShowWishForm(true);
-  };
-
-  const handleRefreshSingle = async (item: WishlistItem) => {
-    if (!item.url) return;
-    setRefreshingId(item.id);
-    try {
-      await fetch(`/api/wishlist/${item.id}`, { method: 'POST' });
-      await fetchWishlist();
-    } finally {
-      setRefreshingId(null);
-    }
-  };
-
-  const handleRefreshAll = async () => {
-    const withUrls = wantedItems.filter((i) => Boolean(i.url));
-    if (withUrls.length === 0) return;
-    setRefreshingAll(true);
-    try {
-      for (const item of withUrls) {
-        await fetch(`/api/wishlist/${item.id}`, { method: 'POST' });
-      }
-      await fetchWishlist();
-    } finally {
-      setRefreshingAll(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -764,7 +734,7 @@ export default function SharedPage() {
             </div>
           )}
 
-          {/* Wishlist Summary + Controls */}
+          {/* Wishlist Summary */}
           <div className="bg-cream border border-pebble rounded-2xl p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-stone text-[11px] font-medium uppercase tracking-wider">
@@ -780,18 +750,9 @@ export default function SharedPage() {
                 </p>
               )}
             </div>
-
-            {wantedItems.some((w) => Boolean(w.url)) && (
-              <button
-                type="button"
-                onClick={handleRefreshAll}
-                disabled={refreshingAll}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sand hover:bg-pebble/50 border border-pebble text-bark text-xs font-medium transition-colors disabled:opacity-50 shrink-0"
-              >
-                <RefreshCw size={13} className={refreshingAll ? 'animate-spin' : ''} />
-                <span>{refreshingAll ? 'Buscando...' : 'Atualizar preços'}</span>
-              </button>
-            )}
+            <div className="w-10 h-10 rounded-full bg-moss/10 flex items-center justify-center shrink-0">
+              <Bookmark className="w-5 h-5 text-moss" strokeWidth={1.8} />
+            </div>
           </div>
 
           {/* Add / Edit Wishlist Form */}
@@ -865,7 +826,7 @@ export default function SharedPage() {
                       onError={() =>
                         setBrokenImages((prev) => ({ ...prev, __preview__: true }))
                       }
-                      className="w-11 h-11 rounded-xl object-cover bg-sand border border-pebble shrink-0"
+                      className="w-11 h-11 rounded-xl object-contain p-0.5 bg-cream border border-pebble shrink-0"
                     />
                   ) : (
                     <div className="w-11 h-11 rounded-xl bg-sand border border-pebble flex items-center justify-center text-stone shrink-0">
@@ -933,37 +894,20 @@ export default function SharedPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="text-[11px] font-medium text-stone mb-1 block">
-                    Valor atual no site (R$)
-                  </label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    value={wishPrice}
-                    onChange={(e) => setWishPrice(e.target.value)}
-                    placeholder="0,00"
-                    className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone tabular-nums focus:outline-none focus:border-bark"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-medium text-stone mb-1 block">
-                    Meta de alerta (R$)
-                  </label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    value={wishTargetPrice}
-                    onChange={(e) => setWishTargetPrice(e.target.value)}
-                    placeholder="Opcional"
-                    className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone tabular-nums focus:outline-none focus:border-bark"
-                  />
-                </div>
+              <div>
+                <label className="text-[11px] font-medium text-stone mb-1 block">
+                  Valor (R$)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={wishPrice}
+                  onChange={(e) => setWishPrice(e.target.value)}
+                  placeholder="0,00"
+                  className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone tabular-nums focus:outline-none focus:border-bark"
+                />
               </div>
 
               {Number.isFinite(parsedWishPrice) && parsedWishPrice > 0 && (
@@ -1041,7 +985,9 @@ export default function SharedPage() {
             />
           ) : (
             <div className="space-y-3">
-              {wantedItems.map((item) => {
+              {wantedItems
+                .filter((item) => !(showWishForm && editingWish && item.id === editingWish.id))
+                .map((item) => {
                 const refPrice =
                   item.previous_price && item.current_price && item.previous_price > item.current_price
                     ? item.previous_price
@@ -1052,11 +998,6 @@ export default function SharedPage() {
                   refPrice && item.current_price ? refPrice - item.current_price : 0;
                 const dropPct =
                   refPrice && priceDiff > 0 ? Math.round((priceDiff / refPrice) * 100) : 0;
-                const hitTarget = Boolean(
-                  item.target_price &&
-                    item.current_price &&
-                    item.current_price <= item.target_price
-                );
                 const priorityMeta = PRIORITY_LABELS[item.priority] || PRIORITY_LABELS.media;
 
                 return (
@@ -1073,7 +1014,7 @@ export default function SharedPage() {
                           onError={() =>
                             setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
                           }
-                          className="w-20 h-20 rounded-xl object-cover bg-sand border border-pebble shrink-0"
+                          className="w-20 h-20 rounded-xl object-contain p-1 bg-cream border border-pebble shrink-0"
                         />
                       ) : (
                         <div className="w-20 h-20 rounded-xl bg-sand border border-pebble flex items-center justify-center text-stone shrink-0">
@@ -1119,13 +1060,11 @@ export default function SharedPage() {
                           <p className="text-xs text-stone">Sem valor informado</p>
                         )}
 
-                        {(priceDiff > 0 || hitTarget) && (
+                        {priceDiff > 0 && (
                           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-moss/15 text-moss text-[11px] font-semibold">
                             <TrendingDown size={13} strokeWidth={2.2} />
                             <span>
-                              {priceDiff > 0
-                                ? `Ficou mais barato! -${dropPct}% (-${formatCurrency(priceDiff, true)})`
-                                : 'Atingiu a meta de preço!'}
+                              Ficou mais barato! -{dropPct}% (-{formatCurrency(priceDiff, true)})
                             </span>
                           </div>
                         )}
@@ -1151,21 +1090,6 @@ export default function SharedPage() {
                             <ExternalLink size={12} />
                             <span>Ver site</span>
                           </a>
-                        )}
-                        {item.url && (
-                          <button
-                            type="button"
-                            onClick={() => handleRefreshSingle(item)}
-                            disabled={refreshingId === item.id}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sand hover:bg-pebble/50 text-stone hover:text-bark text-[11px] font-medium transition-colors disabled:opacity-50"
-                            title="Verificar preço agora"
-                          >
-                            <RefreshCw
-                              size={12}
-                              className={refreshingId === item.id ? 'animate-spin' : ''}
-                            />
-                            <span>Preço</span>
-                          </button>
                         )}
                         <button
                           type="button"
@@ -1243,7 +1167,7 @@ export default function SharedPage() {
                               [`bought-${item.id}`]: true,
                             }))
                           }
-                          className="w-10 h-10 rounded-lg object-cover grayscale shrink-0"
+                          className="w-10 h-10 rounded-lg object-contain p-0.5 bg-cream border border-pebble grayscale shrink-0"
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-lg bg-sand flex items-center justify-center text-stone shrink-0">

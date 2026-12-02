@@ -5,13 +5,11 @@ import {
   X,
   Check,
   Clock,
-  RotateCcw,
   Wallet as WalletIcon,
   Calendar,
   CalendarClock,
   Users,
   CheckCircle2,
-  SkipForward,
   ArrowLeft,
   ArrowRight,
 } from 'lucide-react';
@@ -31,15 +29,6 @@ interface BalanceCheckModalProps {
   onChangeStatus: (transaction: Transaction, nextStatus: PaymentStatus) => Promise<void> | void;
 }
 
-type DeckFilter = 'pending' | 'all';
-
-interface HistoryEntry {
-  index: number;
-  tx: Transaction;
-  action: 'paid' | 'pending' | 'skipped';
-  prevStatus: PaymentStatus;
-}
-
 const SWIPE_THRESHOLD = 85;
 
 export default function BalanceCheckModal({
@@ -50,23 +39,19 @@ export default function BalanceCheckModal({
 }: BalanceCheckModalProps) {
   const todayStr = getTodayLocalDate();
 
-  const eligibleTransactions = useMemo(
-    () => transactions.filter((t) => !t.is_disabled_recurring),
-    [transactions]
-  );
-
   const pendingList = useMemo(
     () =>
-      eligibleTransactions.filter(
-        (t) => getPaymentStatus(t, todayStr) !== 'paid'
+      transactions.filter(
+        (t) =>
+          !t.is_disabled_recurring && getPaymentStatus(t, todayStr) !== 'paid'
       ),
-    [eligibleTransactions, todayStr]
+    [transactions, todayStr]
   );
 
-  const [filterMode, setFilterMode] = useState<DeckFilter>('pending');
   const [deck, setDeck] = useState<Transaction[]>([]);
   const [cursor, setCursor] = useState(0);
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [paidCount, setPaidCount] = useState(0);
+  const [pendingKeptCount, setPendingKeptCount] = useState(0);
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [exitDirection, setExitDirection] = useState<'left' | 'right' | null>(null);
@@ -75,22 +60,18 @@ export default function BalanceCheckModal({
   const activePointerIdRef = useRef<number | null>(null);
   const animTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Initialize deck cleanly when opening or switching mode
   useEffect(() => {
     if (!isOpen) return;
-    const initialMode: DeckFilter = pendingList.length > 0 ? 'pending' : 'all';
-    setFilterMode(initialMode);
-    const list = initialMode === 'pending' ? pendingList : eligibleTransactions;
-    setDeck(list);
+    setDeck(pendingList);
     setCursor(0);
-    setHistory([]);
+    setPaidCount(0);
+    setPendingKeptCount(0);
     setDragX(0);
     setExitDirection(null);
     setIsDragging(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  // Body scroll lock while modal is open
   useEffect(() => {
     if (!isOpen) return;
     const scrollY = window.scrollY;
@@ -110,18 +91,6 @@ export default function BalanceCheckModal({
 
   if (!isOpen) return null;
 
-  const handleSwitchMode = (mode: DeckFilter) => {
-    if (mode === filterMode) return;
-    setFilterMode(mode);
-    const nextList = mode === 'pending' ? pendingList : eligibleTransactions;
-    setDeck(nextList);
-    setCursor(0);
-    setHistory([]);
-    setDragX(0);
-    setExitDirection(null);
-    setIsDragging(false);
-  };
-
   const frontTx = deck[cursor];
   const visibleCards = deck.slice(cursor, cursor + 3);
   const isFinished = cursor >= deck.length;
@@ -132,62 +101,25 @@ export default function BalanceCheckModal({
     return refDate < todayStr ? 'overdue' : 'upcoming';
   };
 
-  const commitAction = (
-    direction: 'right' | 'left' | 'skip',
-    animateSwipe: boolean
-  ) => {
+  const commitAction = (direction: 'right' | 'left') => {
     if (!frontTx || exitDirection) return;
-    const prevStatus = getPaymentStatus(frontTx, todayStr);
-
-    if (direction === 'skip') {
-      setHistory((h) => [
-        ...h,
-        { index: cursor, tx: frontTx, action: 'skipped', prevStatus },
-      ]);
-      setDragX(0);
-      setIsDragging(false);
-      setCursor((c) => c + 1);
-      return;
-    }
 
     const nextStatus: PaymentStatus =
       direction === 'right' ? 'paid' : resolvePendingStatus(frontTx);
 
-    const applyMove = () => {
+    setIsDragging(false);
+    setExitDirection(direction);
+    animTimerRef.current = setTimeout(() => {
       onChangeStatus(frontTx, nextStatus);
-      setHistory((h) => [
-        ...h,
-        {
-          index: cursor,
-          tx: frontTx,
-          action: direction === 'right' ? 'paid' : 'pending',
-          prevStatus,
-        },
-      ]);
+      if (direction === 'right') {
+        setPaidCount((c) => c + 1);
+      } else {
+        setPendingKeptCount((c) => c + 1);
+      }
       setExitDirection(null);
       setDragX(0);
-      setIsDragging(false);
       setCursor((c) => c + 1);
-    };
-
-    if (animateSwipe) {
-      setIsDragging(false);
-      setExitDirection(direction);
-      animTimerRef.current = setTimeout(applyMove, 180);
-    } else {
-      applyMove();
-    }
-  };
-
-  const handleUndo = () => {
-    if (history.length === 0 || exitDirection) return;
-    const last = history[history.length - 1];
-    if (last.action !== 'skipped') {
-      onChangeStatus(last.tx, last.prevStatus);
-    }
-    setHistory((h) => h.slice(0, -1));
-    setCursor(last.index);
-    setDragX(0);
+    }, 180);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -212,16 +144,14 @@ export default function BalanceCheckModal({
     setIsDragging(false);
 
     if (dragX > SWIPE_THRESHOLD) {
-      commitAction('right', true);
+      commitAction('right');
     } else if (dragX < -SWIPE_THRESHOLD) {
-      commitAction('left', true);
+      commitAction('left');
     } else {
       setDragX(0);
     }
   };
 
-  const paidCount = history.filter((h) => h.action === 'paid').length;
-  const pendingCount = history.filter((h) => h.action === 'pending').length;
   const progressPct =
     deck.length > 0 ? Math.min(100, Math.round((cursor / deck.length) * 100)) : 100;
 
@@ -256,52 +186,13 @@ export default function BalanceCheckModal({
           </button>
         </div>
 
-        {/* Scope Selector + Undo */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex bg-cream border border-pebble rounded-xl p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('pending')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-                filterMode === 'pending'
-                  ? 'bg-bark text-cream'
-                  : 'text-stone hover:text-bark'
-              }`}
-            >
-              Pendentes ({pendingList.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('all')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-                filterMode === 'all'
-                  ? 'bg-bark text-cream'
-                  : 'text-stone hover:text-bark'
-              }`}
-            >
-              Todas ({eligibleTransactions.length})
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={history.length === 0 || Boolean(exitDirection)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-cream border border-pebble text-[11px] font-medium text-bark hover:bg-pebble/40 transition-colors disabled:opacity-40"
-          >
-            <RotateCcw size={12} />
-            <span>Desfazer</span>
-          </button>
-        </div>
-
-        {/* Progress Bar */}
+        {/* Simple Counter + Bar (no % concluido) */}
         {deck.length > 0 && (
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-stone tabular-nums">
+          <div className="space-y-1.5">
+            <div className="flex justify-end text-[11px] text-stone tabular-nums">
               <span>
                 {Math.min(cursor + (isFinished ? 0 : 1), deck.length)} de {deck.length}
               </span>
-              <span>{progressPct}% concluído</span>
             </div>
             <div className="w-full h-1.5 bg-pebble/70 rounded-full overflow-hidden">
               <div
@@ -319,10 +210,10 @@ export default function BalanceCheckModal({
               <CheckCircle2 size={24} />
             </div>
             <p className="text-sm font-semibold text-bark">
-              Nenhuma conta pendente neste filtro
+              Nenhuma conta pendente neste período
             </p>
             <p className="text-xs text-stone">
-              Alterne para Todas acima se quiser revisar os lançamentos já pagos.
+              Tudo já está marcado como pago ou recebido.
             </p>
           </div>
         ) : isFinished ? (
@@ -335,18 +226,18 @@ export default function BalanceCheckModal({
                 Balanço concluído!
               </h3>
               <p className="text-xs text-stone">
-                Você revisou {deck.length}{' '}
-                {deck.length === 1 ? 'lançamento' : 'lançamentos'} do período.
+                Você conferiu {deck.length}{' '}
+                {deck.length === 1 ? 'conta pendente' : 'contas pendentes'}.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <div className="bg-moss/10 border border-moss/25 rounded-xl p-3">
-                <p className="text-[11px] text-moss font-medium">Pagos / Recebidos</p>
+                <p className="text-[11px] text-moss font-medium">Pagos</p>
                 <p className="text-lg font-semibold text-moss tabular-nums">{paidCount}</p>
               </div>
               <div className="bg-clay/10 border border-clay/25 rounded-xl p-3">
                 <p className="text-[11px] text-clay font-medium">Pendentes</p>
-                <p className="text-lg font-semibold text-clay tabular-nums">{pendingCount}</p>
+                <p className="text-lg font-semibold text-clay tabular-nums">{pendingKeptCount}</p>
               </div>
             </div>
             <button
@@ -369,14 +260,10 @@ export default function BalanceCheckModal({
                   const isIncome = tx.type === 'income';
                   const currentStatus = getPaymentStatus(tx, todayStr);
                   const statusText = isIncome
-                    ? currentStatus === 'paid'
-                      ? 'Recebido'
-                      : 'A receber'
-                    : currentStatus === 'paid'
-                      ? 'Pago'
-                      : currentStatus === 'overdue'
-                        ? 'Vencida'
-                        : 'A vencer';
+                    ? 'A receber'
+                    : currentStatus === 'overdue'
+                      ? 'Vencida'
+                      : 'A vencer';
 
                   let transformStyle = '';
                   if (isFront) {
@@ -427,7 +314,7 @@ export default function BalanceCheckModal({
                           style={{ opacity: rightOpacity }}
                           className="absolute top-4 right-4 px-3 py-1 rounded-xl border-2 border-moss bg-moss/15 text-moss text-xs font-bold tracking-wider uppercase rotate-6 pointer-events-none"
                         >
-                          {isIncome ? 'Recebido' : 'Pago'}
+                          Pago
                         </div>
                       )}
                       {isFront && leftOpacity > 0 && (
@@ -435,7 +322,7 @@ export default function BalanceCheckModal({
                           style={{ opacity: leftOpacity }}
                           className="absolute top-4 left-4 px-3 py-1 rounded-xl border-2 border-clay bg-clay/15 text-clay text-xs font-bold tracking-wider uppercase -rotate-6 pointer-events-none"
                         >
-                          {isIncome ? 'A receber' : 'Pendente'}
+                          Pendente
                         </div>
                       )}
 
@@ -458,11 +345,9 @@ export default function BalanceCheckModal({
                         </div>
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
-                            currentStatus === 'paid'
-                              ? 'bg-moss/15 text-moss'
-                              : currentStatus === 'overdue'
-                                ? 'bg-clay/15 text-clay'
-                                : 'bg-[#D4A359]/18 text-[#8B5E18]'
+                            currentStatus === 'overdue'
+                              ? 'bg-clay/15 text-clay'
+                              : 'bg-[#D4A359]/18 text-[#8B5E18]'
                           }`}
                         >
                           {statusText}
@@ -517,37 +402,27 @@ export default function BalanceCheckModal({
                 })}
             </div>
 
-            {/* Bottom Swipe Fallback Buttons */}
-            <div className="grid grid-cols-3 gap-2 pt-1">
+            {/* Strictly Pago & Pendente Buttons */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => commitAction('left', true)}
+                onClick={() => commitAction('left')}
                 disabled={Boolean(exitDirection)}
                 className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-clay/12 hover:bg-clay/20 border border-clay/30 text-clay text-xs font-semibold transition-colors disabled:opacity-50"
               >
                 <ArrowLeft size={14} strokeWidth={2.2} />
                 <Clock size={13} strokeWidth={2.2} />
-                <span>{frontTx?.type === 'income' ? 'A receber' : 'Pendente'}</span>
+                <span>Pendente</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => commitAction('skip', false)}
-                disabled={Boolean(exitDirection)}
-                className="flex items-center justify-center gap-1 py-3 rounded-xl bg-cream hover:bg-pebble/40 border border-pebble text-stone hover:text-bark text-xs font-medium transition-colors disabled:opacity-50"
-              >
-                <SkipForward size={14} strokeWidth={2} />
-                <span>Pular</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => commitAction('right', true)}
+                onClick={() => commitAction('right')}
                 disabled={Boolean(exitDirection)}
                 className="flex items-center justify-center gap-1.5 py-3 rounded-xl bg-moss hover:bg-bark text-white text-xs font-semibold transition-colors disabled:opacity-50"
               >
                 <Check size={14} strokeWidth={2.3} />
-                <span>{frontTx?.type === 'income' ? 'Recebido' : 'Pago'}</span>
+                <span>Pago</span>
                 <ArrowRight size={14} strokeWidth={2.2} />
               </button>
             </div>

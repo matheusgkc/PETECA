@@ -395,14 +395,29 @@ export default function SettingsPage() {
   };
 
   const handleToggleTemplate = async (template: RecurringTemplate) => {
+    const nextActive = !template.is_active;
+    setTemplates((prev) =>
+      prev.map((t) => (t.id === template.id ? { ...t, is_active: nextActive } : t))
+    );
     try {
-      await fetch(`/api/recurring/${template.id}`, {
+      const res = await fetch(`/api/recurring/${template.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !template.is_active }),
+        body: JSON.stringify({ is_active: nextActive }),
       });
-      fetchTemplates();
+      if (!res.ok) {
+        setTemplates((prev) =>
+          prev.map((t) =>
+            t.id === template.id ? { ...t, is_active: !nextActive } : t
+          )
+        );
+      }
     } catch (err) {
+      setTemplates((prev) =>
+        prev.map((t) =>
+          t.id === template.id ? { ...t, is_active: !nextActive } : t
+        )
+      );
       console.error('Erro ao atualizar recorrente:', err);
     }
   };
@@ -1140,20 +1155,13 @@ export default function SettingsPage() {
                         )}
                       </span>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p
-                            className={`text-sm font-medium truncate ${
-                              paused ? 'text-stone line-through' : 'text-bark'
-                            }`}
-                          >
-                            {tpl.description}
-                          </p>
-                          {paused && (
-                            <span className="px-2 py-0.5 rounded-md bg-sand border border-pebble text-[10px] font-medium text-stone">
-                              Desabilitada
-                            </span>
-                          )}
-                        </div>
+                        <p
+                          className={`text-sm font-medium truncate ${
+                            paused ? 'text-stone line-through' : 'text-bark'
+                          }`}
+                        >
+                          {tpl.description}
+                        </p>
                         <p
                           className={`text-[11px] text-stone tabular-nums ${
                             paused ? 'line-through' : ''

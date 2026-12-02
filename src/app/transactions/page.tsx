@@ -103,16 +103,23 @@ export default function TransactionsPage() {
 
   const todayStr = getTodayLocalDate();
 
-  const baseFiltered = useMemo(() => {
-    let filtered = transactions;
+  const activeWallets = useMemo(
+    () => wallets.filter((w) => w.is_active !== false),
+    [wallets]
+  );
 
-    if (activeTab === 'income') {
-      filtered = filtered.filter((t) => t.type === 'income');
-    } else if (activeTab === 'expense') {
-      filtered = filtered.filter((t) => t.type === 'expense');
-    } else if (activeTab === 'apple_pay') {
-      filtered = filtered.filter((t) => t.source === 'apple_pay');
+  useEffect(() => {
+    if (
+      selectedWalletId !== 'all' &&
+      wallets.length > 0 &&
+      !activeWallets.some((w) => w.id === selectedWalletId)
+    ) {
+      setSelectedWalletId('all');
     }
+  }, [selectedWalletId, wallets.length, activeWallets]);
+
+  const nonTypeFiltered = useMemo(() => {
+    let filtered = transactions;
 
     if (selectedCategoryId !== 'all') {
       filtered = filtered.filter((t) => t.category_id === selectedCategoryId);
@@ -148,12 +155,22 @@ export default function TransactionsPage() {
     return filtered;
   }, [
     transactions,
-    activeTab,
     selectedCategoryId,
     selectedWalletId,
     natureFilter,
     searchQuery,
   ]);
+
+  const summary = useMemo(() => {
+    const countable = nonTypeFiltered.filter((t) => !t.is_disabled_recurring);
+    const income = countable
+      .filter((t) => t.type === 'income')
+      .reduce((sum, t) => sum + t.amount, 0);
+    const expense = countable
+      .filter((t) => t.type === 'expense')
+      .reduce((sum, t) => sum + t.amount, 0);
+    return { income, expense, balance: income - expense };
+  }, [nonTypeFiltered]);
 
   const { statusSummary, receivableTotal } = useMemo(() => {
     const acc = {
@@ -162,7 +179,12 @@ export default function TransactionsPage() {
       upcoming: { total: 0 },
     };
     let receivable = 0;
-    for (const t of baseFiltered) {
+    const baseForStatus =
+      activeTab === 'apple_pay'
+        ? nonTypeFiltered.filter((t) => t.source === 'apple_pay')
+        : nonTypeFiltered;
+
+    for (const t of baseForStatus) {
       if (t.is_disabled_recurring) continue;
       const st = getPaymentStatus(t, todayStr);
       if (t.type === 'income') {
@@ -174,10 +196,19 @@ export default function TransactionsPage() {
       }
     }
     return { statusSummary: acc, receivableTotal: receivable };
-  }, [baseFiltered, todayStr]);
+  }, [nonTypeFiltered, activeTab, todayStr]);
 
   const filteredTransactions = useMemo(() => {
-    let list = baseFiltered;
+    let list = nonTypeFiltered;
+
+    if (activeTab === 'income') {
+      list = list.filter((t) => t.type === 'income');
+    } else if (activeTab === 'expense') {
+      list = list.filter((t) => t.type === 'expense');
+    } else if (activeTab === 'apple_pay') {
+      list = list.filter((t) => t.source === 'apple_pay');
+    }
+
     if (statusFilter === 'receivable') {
       list = list.filter(
         (t) =>
@@ -201,7 +232,7 @@ export default function TransactionsPage() {
       return [...list].sort((a, b) => a.amount - b.amount);
     }
     return list;
-  }, [baseFiltered, statusFilter, sortBy, todayStr]);
+  }, [nonTypeFiltered, activeTab, statusFilter, sortBy, todayStr]);
 
   const activeAdvancedCount =
     (selectedCategoryId !== 'all' ? 1 : 0) +
@@ -209,16 +240,35 @@ export default function TransactionsPage() {
     (natureFilter !== 'all' ? 1 : 0) +
     (sortBy !== 'insertion' ? 1 : 0);
 
-  const summary = useMemo(() => {
-    const countable = filteredTransactions.filter((t) => !t.is_disabled_recurring);
-    const income = countable
-      .filter((t) => t.type === 'income')
-      .reduce((sum, t) => sum + t.amount, 0);
-    const expense = countable
-      .filter((t) => t.type === 'expense')
-      .reduce((sum, t) => sum + t.amount, 0);
-    return { income, expense, balance: income - expense };
-  }, [filteredTransactions]);
+  const handleSelectTab = (next: FilterTab, toggleSame = false) => {
+    const resolved = toggleSame && activeTab === next ? 'all' : next;
+    setActiveTab(resolved);
+    if (
+      resolved === 'income' &&
+      (statusFilter === 'paid' ||
+        statusFilter === 'overdue' ||
+        statusFilter === 'upcoming')
+    ) {
+      setStatusFilter('all');
+    } else if (resolved === 'expense' && statusFilter === 'receivable') {
+      setStatusFilter('all');
+    }
+  };
+
+  const handleSelectStatus = (next: PaymentStatus | 'receivable') => {
+    const resolved = statusFilter === next ? 'all' : next;
+    setStatusFilter(resolved);
+    if (
+      (resolved === 'paid' ||
+        resolved === 'overdue' ||
+        resolved === 'upcoming') &&
+      activeTab === 'income'
+    ) {
+      setActiveTab('all');
+    } else if (resolved === 'receivable' && activeTab === 'expense') {
+      setActiveTab('all');
+    }
+  };
 
   const tabs: { key: FilterTab; label: string }[] = [
     { key: 'all', label: 'Todas' },
@@ -302,7 +352,7 @@ export default function TransactionsPage() {
       <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
         <button
           type="button"
-          onClick={() => setActiveTab((t) => (t === 'income' ? 'all' : 'income'))}
+          onClick={() => handleSelectTab('income', true)}
           className={`px-3 py-3 text-center transition-colors ${
             activeTab === 'income' ? 'bg-moss/10' : 'hover:bg-sand/40'
           }`}
@@ -322,7 +372,7 @@ export default function TransactionsPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab((t) => (t === 'expense' ? 'all' : 'expense'))}
+          onClick={() => handleSelectTab('expense', true)}
           className={`px-3 py-3 text-center transition-colors ${
             activeTab === 'expense' ? 'bg-clay/10' : 'hover:bg-sand/40'
           }`}
@@ -342,7 +392,10 @@ export default function TransactionsPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('all')}
+          onClick={() => {
+            setActiveTab('all');
+            setStatusFilter('all');
+          }}
           className="px-3 py-3 text-center transition-colors hover:bg-sand/40"
         >
           <p className="text-stone text-xs mb-0.5">Saldo</p>
@@ -360,7 +413,7 @@ export default function TransactionsPage() {
       <div className="bg-cream border border-pebble rounded-2xl grid grid-cols-3 divide-x divide-pebble overflow-hidden">
         <button
           type="button"
-          onClick={() => setStatusFilter((s) => (s === 'paid' ? 'all' : 'paid'))}
+          onClick={() => handleSelectStatus('paid')}
           className={`px-3 py-3 text-center transition-colors ${
             statusFilter === 'paid' ? 'bg-moss/10' : 'hover:bg-sand/40'
           }`}
@@ -380,7 +433,7 @@ export default function TransactionsPage() {
 
         <button
           type="button"
-          onClick={() => setStatusFilter((s) => (s === 'overdue' ? 'all' : 'overdue'))}
+          onClick={() => handleSelectStatus('overdue')}
           className={`px-3 py-3 text-center transition-colors ${
             statusFilter === 'overdue' ? 'bg-clay/10' : 'hover:bg-sand/40'
           }`}
@@ -400,7 +453,7 @@ export default function TransactionsPage() {
 
         <button
           type="button"
-          onClick={() => setStatusFilter((s) => (s === 'upcoming' ? 'all' : 'upcoming'))}
+          onClick={() => handleSelectStatus('upcoming')}
           className={`px-3 py-3 text-center transition-colors ${
             statusFilter === 'upcoming' ? 'bg-[#D4A359]/15' : 'hover:bg-sand/40'
           }`}
@@ -423,9 +476,7 @@ export default function TransactionsPage() {
       {receivableTotal > 0 && (
         <button
           type="button"
-          onClick={() =>
-            setStatusFilter((s) => (s === 'receivable' ? 'all' : 'receivable'))
-          }
+          onClick={() => handleSelectStatus('receivable')}
           className={`w-full rounded-2xl border px-4 py-2.5 flex items-center justify-between text-xs transition-colors ${
             statusFilter === 'receivable'
               ? 'bg-moss/10 border-moss/40 text-moss'
@@ -448,7 +499,7 @@ export default function TransactionsPage() {
           <button
             key={tab.key}
             type="button"
-            onClick={() => setActiveTab(tab.key)}
+            onClick={() => handleSelectTab(tab.key, false)}
             className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
               activeTab === tab.key
                 ? 'bg-bark text-cream'
@@ -521,7 +572,7 @@ export default function TransactionsPage() {
                 className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-3 py-2 text-base sm:text-xs text-bark focus:outline-none focus:border-bark"
               >
                 <option value="all">Todas</option>
-                {wallets.map((w) => (
+                {activeWallets.map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name}
                   </option>

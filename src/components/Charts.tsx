@@ -29,6 +29,7 @@ export interface IncomeExpenseDatum {
 
 interface IncomeExpenseChartProps {
   data: IncomeExpenseDatum[];
+  title?: string;
 }
 
 interface TooltipPayloadItem {
@@ -190,7 +191,10 @@ function CustomBarTooltip({
   );
 }
 
-export function IncomeExpenseChart({ data }: IncomeExpenseChartProps) {
+export function IncomeExpenseChart({
+  data,
+  title = 'Entradas e saídas',
+}: IncomeExpenseChartProps) {
   const normalizedData = data.map((d) => ({
     name: d.name ?? d.label ?? '',
     income: d.income,
@@ -200,7 +204,7 @@ export function IncomeExpenseChart({ data }: IncomeExpenseChartProps) {
   return (
     <div className="bg-cream border border-pebble rounded-2xl p-5">
       <h3 className="text-stone text-xs font-medium uppercase tracking-wider mb-4">
-        Entradas e saídas
+        {title}
       </h3>
       <ResponsiveContainer width="100%" height={210}>
         <BarChart data={normalizedData} barGap={6}>

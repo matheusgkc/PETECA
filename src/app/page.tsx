@@ -2,7 +2,15 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { format, subDays } from 'date-fns';
+import {
+  format,
+  parseISO,
+  startOfMonth,
+  endOfMonth,
+  subMonths,
+  addMonths,
+} from 'date-fns';
+import { ptBR } from 'date-fns/locale';
 import {
   Settings,
   User,
@@ -22,7 +30,7 @@ import PeriodSelector from '@/components/PeriodSelector';
 import BalanceCard from '@/components/BalanceCard';
 import QuickActions from '@/components/QuickActions';
 import TransactionList from '@/components/TransactionList';
-import TrendLineChart from '@/components/TrendLineChart';
+import IncomeExpenseChart from '@/components/IncomeExpenseChart';
 import TransactionModal from '@/components/TransactionModal';
 import BalanceCheckModal from '@/components/BalanceCheckModal';
 import EyeToggle from '@/components/EyeToggle';
@@ -41,7 +49,9 @@ export default function Dashboard() {
   const [reviewQueue, setReviewQueue] = useState<Transaction[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
-  const [trendData, setTrendData] = useState<{ date: string; balance: number }[]>([]);
+  const [monthlyChartData, setMonthlyChartData] = useState<
+    { label: string; income: number; expense: number }[]
+  >([]);
   const [overallBalance, setOverallBalance] = useState<number>(0);
   const [treeGoal, setTreeGoal] = useState<number>(15000);
   const [currentUserName, setCurrentUserName] = useState<string>('');
@@ -150,12 +160,21 @@ export default function Dashboard() {
     }
   }, []);
 
-  const fetchTrendData = useCallback(async () => {
+  const fetchMonthlyChartData = useCallback(async () => {
     try {
-      const end = new Date();
-      const start = subDays(end, 30);
+      const anchor = parseISO(period.startDate);
+      const months = [-3, -2, -1, 0, 1].map((offset) => {
+        const dt = offset < 0 ? subMonths(anchor, -offset) : addMonths(anchor, offset);
+        return {
+          key: format(dt, 'yyyy-MM'),
+          label: format(dt, 'MMM', { locale: ptBR }).replace('.', ''),
+        };
+      });
+      const rangeStart = format(startOfMonth(subMonths(anchor, 3)), 'yyyy-MM-dd');
+      const rangeEnd = format(endOfMonth(addMonths(anchor, 1)), 'yyyy-MM-dd');
+
       const res = await fetch(
-        `/api/transactions?startDate=${format(start, 'yyyy-MM-dd')}&endDate=${format(end, 'yyyy-MM-dd')}`
+        `/api/transactions?startDate=${rangeStart}&endDate=${rangeEnd}`
       );
       if (res.ok) {
         const json = await res.json();
@@ -163,33 +182,31 @@ export default function Dashboard() {
           Array.isArray(json) ? json : json.transactions || []
         ).map((t: Transaction) => ({ ...t, amount: Number(t.amount) }));
 
-        const dailyMap: Record<string, number> = {};
-        for (let i = 0; i <= 30; i++) {
-          const d = format(subDays(end, 30 - i), 'yyyy-MM-dd');
-          dailyMap[d] = 0;
+        const buckets: Record<string, { income: number; expense: number }> = {};
+        for (const m of months) {
+          buckets[m.key] = { income: 0, expense: 0 };
         }
         data
           .filter((t) => !t.is_disabled_recurring)
           .forEach((t) => {
-            const d = t.date;
-            if (dailyMap[d] !== undefined) {
-              dailyMap[d] += t.type === 'income' ? t.amount : -t.amount;
-            }
+            const monthKey = t.date.slice(0, 7);
+            if (!buckets[monthKey]) return;
+            if (t.type === 'income') buckets[monthKey].income += t.amount;
+            else buckets[monthKey].expense += t.amount;
           });
 
-        let acc = 0;
-        const trend = Object.entries(dailyMap)
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([date, val]) => {
-            acc += val;
-            return { date, balance: acc };
-          });
-        setTrendData(trend);
+        setMonthlyChartData(
+          months.map((m) => ({
+            label: m.label.charAt(0).toUpperCase() + m.label.slice(1),
+            income: Math.round(buckets[m.key].income * 100) / 100,
+            expense: Math.round(buckets[m.key].expense * 100) / 100,
+          }))
+        );
       }
     } catch (err) {
-      console.error('Erro ao buscar tendência:', err);
+      console.error('Erro ao buscar comparativo mensal:', err);
     }
-  }, []);
+  }, [period.startDate]);
 
   const fetchTreeGoal = useCallback(async () => {
     try {
@@ -225,7 +242,10 @@ export default function Dashboard() {
   }, [fetchTransactions]);
 
   useEffect(() => {
-    fetchTrendData();
+    fetchMonthlyChartData();
+  }, [fetchMonthlyChartData]);
+
+  useEffect(() => {
     fetchOverallBalance();
     fetchTreeGoal();
     fetchCurrentUser();
@@ -233,7 +253,6 @@ export default function Dashboard() {
     fetchWallets();
     fetchGoals();
   }, [
-    fetchTrendData,
     fetchOverallBalance,
     fetchTreeGoal,
     fetchCurrentUser,
@@ -262,7 +281,7 @@ export default function Dashboard() {
     setIsModalOpen(false);
     setSelectedTransaction(undefined);
     fetchTransactions();
-    fetchTrendData();
+    fetchMonthlyChartData();
     fetchOverallBalance();
     fetchReviewQueue();
     fetchWallets();
@@ -508,8 +527,10 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <QuickActions onNewTransaction={handleNewTransaction} />
 
-      {/* Due / Overdue / Receivable Summary + Balanço de contas */}
-      {!loading && transactions.some((t) => !t.is_disabled_recurring) && (
+      {/* Due / Overdue / Receivable Summary + Balanço de contas (somente quando há pendentes) */}
+      {!loading &&
+        dueSummary.overdueCount + dueSummary.upcomingCount + dueSummary.receivableCount >
+          0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <p className="text-stone text-xs font-medium uppercase tracking-wider">
@@ -858,8 +879,13 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* Trend Chart */}
-      {trendData.length > 0 && <TrendLineChart data={trendData} />}
+      {/* Monthly Income vs Expense Chart */}
+      {monthlyChartData.length > 0 && (
+        <IncomeExpenseChart
+          title="Entradas e saídas mensais"
+          data={monthlyChartData}
+        />
+      )}
 
       {/* Latest Transactions */}
       <div>

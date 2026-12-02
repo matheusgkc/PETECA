@@ -152,23 +152,23 @@ export default function PeriodSelector({
       </div>
 
       {activeType !== 'custom' ? (
-        <div className="flex items-center justify-between px-1 py-0.5">
+        <div className="flex justify-between items-center">
           <button
             type="button"
             onClick={() => handleNavigate('prev')}
-            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-bark transition-colors"
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
             aria-label="Período anterior"
           >
-            <ChevronLeft size={16} strokeWidth={2} />
+            <ChevronLeft className="w-4 h-4" strokeWidth={2} />
           </button>
-          <p className="text-bark font-medium text-sm first-letter:uppercase">{activeLabel}</p>
+          <p className="text-bark font-semibold capitalize">{activeLabel}</p>
           <button
             type="button"
             onClick={() => handleNavigate('next')}
-            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-sand text-stone hover:text-bark transition-colors"
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
             aria-label="Próximo período"
           >
-            <ChevronRight size={16} strokeWidth={2} />
+            <ChevronRight className="w-4 h-4" strokeWidth={2} />
           </button>
         </div>
       ) : (
