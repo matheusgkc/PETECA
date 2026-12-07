@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { format, subMonths, addMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown } from 'lucide-react';
+import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown, Settings } from 'lucide-react';
 import MonthlyReportComponent from '@/components/MonthlyReport';
 import { IncomeExpenseChart } from '@/components/Charts';
 import EyeToggle from '@/components/EyeToggle';
@@ -11,6 +12,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton';
 import { usePrivacy } from '@/contexts/PrivacyContext';
 import { MonthlyReport, Transaction } from '@/lib/types';
 import { formatCurrency } from '@/lib/utils';
+import { getCached, setCached } from '@/lib/client-cache';
 
 export default function ReportsPage() {
   const { valuesHidden } = usePrivacy();
@@ -27,47 +29,75 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
 
   const monthStr = format(currentMonth, 'yyyy-MM');
+  const isCurrentMonth = monthStr === format(new Date(), 'yyyy-MM');
 
   const fetchReport = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = `reports:${monthStr}`;
+    const cached = getCached<{
+      report: MonthlyReport;
+      prevIncome: number;
+      prevExpense: number;
+      transactions: Transaction[];
+      topExpenses: Transaction[];
+      fixedTotal: number;
+      variableTotal: number;
+    }>(cacheKey);
+
+    if (cached) {
+      setReport(cached.report);
+      setPrevTotals({ income: cached.prevIncome, expense: cached.prevExpense });
+      setMonthTransactions(cached.transactions);
+      setTopExpenses(cached.topExpenses);
+      setFixedTotal(cached.fixedTotal);
+      setVariableTotal(cached.variableTotal);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const res = await fetch(`/api/reports?month=${monthStr}`);
       if (res.ok) {
         const data = await res.json();
-        setReport(data.report || data);
-        setPrevTotals({
-          income: data.previousIncome ?? 0,
-          expense: data.previousExpense ?? 0,
+        const nextReport = data.report || data;
+        const nextPrevIncome = data.previousIncome ?? 0;
+        const nextPrevExpense = data.previousExpense ?? 0;
+        const nextTxs: Transaction[] = data.transactions || [];
+        const nextTop: Transaction[] = data.topExpenses
+          ? data.topExpenses
+          : [...nextTxs]
+              .filter((t) => t.type === 'expense')
+              .sort((a, b) => Number(b.amount) - Number(a.amount))
+              .slice(0, 5);
+        const nextFixed =
+          data.fixedTotal !== undefined
+            ? data.fixedTotal
+            : nextTxs
+                .filter((t) => t.type === 'expense' && t.is_fixed)
+                .reduce((s, t) => s + Number(t.amount), 0);
+        const nextVariable =
+          data.variableTotal !== undefined
+            ? data.variableTotal
+            : nextTxs
+                .filter((t) => t.type === 'expense' && !t.is_fixed)
+                .reduce((s, t) => s + Number(t.amount), 0);
+
+        setReport(nextReport);
+        setPrevTotals({ income: nextPrevIncome, expense: nextPrevExpense });
+        setMonthTransactions(nextTxs);
+        setTopExpenses(nextTop);
+        setFixedTotal(nextFixed);
+        setVariableTotal(nextVariable);
+
+        setCached(cacheKey, {
+          report: nextReport,
+          prevIncome: nextPrevIncome,
+          prevExpense: nextPrevExpense,
+          transactions: nextTxs,
+          topExpenses: nextTop,
+          fixedTotal: nextFixed,
+          variableTotal: nextVariable,
         });
-
-        if (data.transactions) {
-          setMonthTransactions(data.transactions);
-        } else {
-          setMonthTransactions([]);
-        }
-        if (data.topExpenses) {
-          setTopExpenses(data.topExpenses);
-        } else if (data.transactions) {
-          const expenses = data.transactions
-            .filter((t: Transaction) => t.type === 'expense')
-            .sort((a: Transaction, b: Transaction) => b.amount - a.amount)
-            .slice(0, 5);
-          setTopExpenses(expenses);
-        }
-
-        if (data.fixedTotal !== undefined) {
-          setFixedTotal(data.fixedTotal);
-          setVariableTotal(data.variableTotal);
-        } else if (data.transactions) {
-          const fixed = data.transactions
-            .filter((t: Transaction) => t.type === 'expense' && t.is_fixed)
-            .reduce((sum: number, t: Transaction) => sum + t.amount, 0);
-          const variable = data.transactions
-            .filter((t: Transaction) => t.type === 'expense' && !t.is_fixed)
-            .reduce((sum: number, t: Transaction) => sum + t.amount, 0);
-          setFixedTotal(fixed);
-          setVariableTotal(variable);
-        }
       }
     } catch (err) {
       console.error('Erro ao buscar relatório:', err);
@@ -105,7 +135,17 @@ export default function ReportsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="font-display text-bark text-2xl font-medium tracking-tight">Relatórios</h1>
-        <EyeToggle />
+        <div className="flex items-center gap-1.5">
+          <EyeToggle />
+          <Link
+            href="/settings"
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
+            aria-label="Configurações"
+            title="Configurações"
+          >
+            <Settings size={18} strokeWidth={1.8} />
+          </Link>
+        </div>
       </div>
 
       {/* Month Selector */}
@@ -118,9 +158,20 @@ export default function ReportsPage() {
         >
           <ChevronLeft className="w-4 h-4" strokeWidth={2} />
         </button>
-        <h2 className="text-bark font-semibold capitalize">
-          {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
-        </h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-bark font-semibold capitalize">
+            {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
+          </h2>
+          {!isCurrentMonth && (
+            <button
+              type="button"
+              onClick={() => setCurrentMonth(new Date())}
+              className="px-2 py-0.5 rounded-lg bg-moss/12 text-moss hover:bg-moss hover:text-white text-[10px] font-semibold transition-colors"
+            >
+              Atual
+            </button>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setCurrentMonth((prev) => addMonths(prev, 1))}

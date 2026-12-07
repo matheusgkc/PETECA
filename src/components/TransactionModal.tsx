@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   Users,
   Wallet as WalletIcon,
+  Plus,
 } from 'lucide-react';
 import type {
   Transaction,
@@ -18,6 +19,8 @@ import type {
   PaymentStatus,
 } from '@/lib/types';
 import { formatCurrency, getPaymentStatus, getTodayLocalDate } from '@/lib/utils';
+import { suggestCategoryForDescription } from '@/lib/client-cache';
+import { useToast } from '@/contexts/ToastContext';
 import BranchIcon from './BranchIcon';
 import CategoryIcon from './CategoryIcon';
 
@@ -31,6 +34,7 @@ interface TransactionModalProps {
   categories?: Category[];
   wallets?: Wallet[];
   type?: 'income' | 'expense';
+  defaultDate?: string;
   defaultShared?: boolean;
   defaultPaidBy?: 'matheus' | 'julia';
   initialValues?: {
@@ -52,10 +56,12 @@ export default function TransactionModal({
   categories: providedCategories,
   wallets: providedWallets,
   type: initialType = 'expense',
+  defaultDate,
   defaultShared = false,
   defaultPaidBy,
   initialValues,
 }: TransactionModalProps) {
+  const { showToast } = useToast();
   const [fetchedCategories, setFetchedCategories] = useState<Category[]>([]);
   const [fetchedWallets, setFetchedWallets] = useState<Wallet[]>([]);
   const categories = providedCategories ?? fetchedCategories;
@@ -94,6 +100,11 @@ export default function TransactionModal({
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [categoryTouched, setCategoryTouched] = useState(false);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const sheetStartYRef = useRef<number | null>(null);
+  const addAnotherRef = useRef(false);
 
   const isProjected = Boolean(transaction?.id?.startsWith('projected:'));
   const isEditing = Boolean(transaction && !isProjected);
@@ -192,6 +203,10 @@ export default function TransactionModal({
   useEffect(() => {
     setConfirmingDelete(false);
     setStatusTouched(false);
+    setSubmitError(null);
+    setCategoryTouched(Boolean(transaction));
+    setSheetDragY(0);
+    addAnotherRef.current = false;
     const todayStr = getTodayLocalDate();
     if (transaction) {
       setType(transaction.type);
@@ -216,6 +231,7 @@ export default function TransactionModal({
       setNotes(transaction.notes ?? '');
       setShowNotes(Boolean(transaction.notes));
     } else {
+      const initialDate = defaultDate || todayStr;
       setType(initialType);
       setAmount(
         initialValues?.amount && initialValues.amount > 0
@@ -225,7 +241,7 @@ export default function TransactionModal({
       setDescription(initialValues?.description ?? '');
       setCategoryId('');
       setWalletId('');
-      setDate(todayStr);
+      setDate(initialDate);
       setDueDate('');
       setIsFixed(false);
       setFrequency('single');
@@ -234,7 +250,7 @@ export default function TransactionModal({
       setInstallmentAmountMode('total');
       setIsShared(defaultShared);
       setSharedPaidBy(defaultPaidBy || loggedUserId);
-      setPaymentStatus('paid');
+      setPaymentStatus(initialDate <= todayStr ? 'paid' : 'upcoming');
       setNotes(initialValues?.notes ?? '');
       setShowNotes(Boolean(initialValues?.notes));
     }
@@ -242,6 +258,7 @@ export default function TransactionModal({
     transaction,
     initialType,
     isOpen,
+    defaultDate,
     defaultShared,
     defaultPaidBy,
     loggedUserId,
@@ -341,9 +358,23 @@ export default function TransactionModal({
         : parsedAmount * parsedInstallments
       : 0;
 
+  const handleDescriptionChange = (nextDesc: string) => {
+    setDescription(nextDesc);
+    if (!isEditing && !categoryTouched) {
+      const suggested = suggestCategoryForDescription(type, nextDesc);
+      if (suggested && filteredCategories.some((c) => c.id === suggested)) {
+        setCategoryId(suggested);
+      }
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (Number.isNaN(parsedAmount) || parsedAmount <= 0) return;
+    setSubmitError(null);
+    if (Number.isNaN(parsedAmount) || parsedAmount <= 0) {
+      setSubmitError('Informe um valor maior que zero.');
+      return;
+    }
 
     const isRec = isProjected || frequency === 'recurring';
     const isInst = !isEditing && !isProjected && frequency === 'installment';
@@ -375,6 +406,9 @@ export default function TransactionModal({
       skip_template_sync: isProjected ? true : undefined,
     };
 
+    const keepOpenForAnother = addAnotherRef.current && !isEditing && !isProjected;
+    addAnotherRef.current = false;
+
     setSubmitting(true);
     try {
       if (onSubmit) {
@@ -388,16 +422,32 @@ export default function TransactionModal({
           ),
         });
         if (!res.ok) {
-          throw new Error('Falha ao salvar transação');
+          const errJson = await res.json().catch(() => null);
+          throw new Error(errJson?.error || 'Não foi possível salvar a transação.');
         }
         const savedTx = await res.json().catch(() => null);
         if (savedTx) {
           onSavedWithData?.(savedTx);
         }
       }
-      onSaved?.();
+      showToast({
+        message: isEditing ? 'Transação atualizada!' : 'Transação adicionada!',
+        tone: 'success',
+      });
+      if (keepOpenForAnother) {
+        setAmount('');
+        setDescription('');
+        setNotes('');
+        setShowNotes(false);
+        setCategoryTouched(false);
+        setSubmitError(null);
+      } else {
+        onSaved?.();
+      }
     } catch (err) {
-      console.error('Erro ao salvar transação:', err);
+      setSubmitError(
+        err instanceof Error ? err.message : 'Erro de conexão ao salvar. Tente novamente.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -405,6 +455,7 @@ export default function TransactionModal({
 
   const handleConfirmedDelete = async () => {
     if (!transaction) return;
+    setSubmitError(null);
     setDeleting(true);
     try {
       const scope = isMultiMonthItem ? 'all' : 'single';
@@ -413,13 +464,39 @@ export default function TransactionModal({
         { method: 'DELETE' }
       );
       if (!res.ok) {
-        throw new Error('Falha ao excluir transação');
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error || 'Não foi possível excluir a transação.');
       }
+      showToast({ message: 'Transação excluída.', tone: 'default' });
       onSaved?.();
     } catch (err) {
-      console.error('Erro ao excluir transação:', err);
+      setSubmitError(
+        err instanceof Error ? err.message : 'Erro ao excluir transação.'
+      );
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    sheetStartYRef.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (sheetStartYRef.current === null) return;
+    const dy = Math.max(0, e.clientY - sheetStartYRef.current);
+    setSheetDragY(dy);
+  };
+
+  const handleSheetPointerEnd = () => {
+    if (sheetStartYRef.current === null) return;
+    sheetStartYRef.current = null;
+    if (sheetDragY > 85) {
+      setSheetDragY(0);
+      onClose();
+    } else {
+      setSheetDragY(0);
     }
   };
 
@@ -432,41 +509,56 @@ export default function TransactionModal({
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-lg bg-cream border-t border-pebble rounded-t-3xl shadow-2xl max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y">
-        {/* Handle */}
-        <div className="flex justify-center pt-3 pb-2">
-          <div className="w-10 h-1 bg-pebble rounded-full mx-auto" />
-        </div>
-
-        <div className="flex items-center justify-between px-5 sm:px-6 pb-4">
-          <div className="flex items-center gap-2 min-w-0">
-            <h2 className="text-base font-semibold text-bark truncate">
-              {isEditing
-                ? 'Editar transação'
-                : isProjected
-                  ? 'Confirmar lançamento previsto'
-                  : 'Nova transação'}
-            </h2>
-            {isInstallmentItem && transaction?.installment_number && (
-              <span className="px-2 py-0.5 rounded-full bg-sand border border-pebble text-[11px] font-medium text-soil shrink-0 tabular-nums">
-                {transaction.installment_number}/{transaction.installment_total}
-              </span>
-            )}
+      <div
+        className="relative w-full max-w-lg bg-cream border-t border-pebble rounded-t-3xl shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden transition-transform duration-150"
+        style={{
+          transform: sheetDragY > 0 ? `translateY(${sheetDragY}px)` : undefined,
+        }}
+      >
+        {/* Drag Handle + Header */}
+        <div
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={handleSheetPointerEnd}
+          onPointerCancel={handleSheetPointerEnd}
+          className="touch-none select-none cursor-grab active:cursor-grabbing shrink-0"
+        >
+          <div className="flex justify-center pt-3 pb-2">
+            <div className="w-10 h-1 bg-pebble rounded-full mx-auto" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-lg bg-sand border border-pebble text-stone hover:text-bark transition-colors shrink-0"
-            aria-label="Fechar"
-          >
-            <X size={16} strokeWidth={1.8} />
-          </button>
+
+          <div className="flex items-center justify-between px-5 sm:px-6 pb-3.5 border-b border-pebble/60">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-base font-semibold text-bark truncate">
+                {isEditing
+                  ? 'Editar transação'
+                  : isProjected
+                    ? 'Confirmar lançamento previsto'
+                    : 'Nova transação'}
+              </h2>
+              {isInstallmentItem && transaction?.installment_number && (
+                <span className="px-2 py-0.5 rounded-full bg-sand border border-pebble text-[11px] font-medium text-soil shrink-0 tabular-nums">
+                  {transaction.installment_number}/{transaction.installment_total}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={onClose}
+              className="w-8 h-8 flex items-center justify-center rounded-lg bg-sand border border-pebble text-stone hover:text-bark transition-colors shrink-0"
+              aria-label="Fechar"
+            >
+              <X size={16} strokeWidth={1.8} />
+            </button>
+          </div>
         </div>
 
         <form
           onSubmit={handleSubmit}
-          className="px-5 sm:px-6 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-4 w-full min-w-0 max-w-full overflow-x-hidden"
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
+          <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y px-5 sm:px-6 py-4 space-y-4 w-full min-w-0 max-w-full">
           {transaction?.needs_review && (
             <div className="bg-sand border border-[#D4A359]/60 rounded-xl px-3.5 py-2.5 text-xs text-bark">
               Compra recebida via Apple Pay. Confirme ou ajuste a categoria abaixo para ensinar o app nas próximas vezes.
@@ -547,7 +639,7 @@ export default function TransactionModal({
             <input
               type="text"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => handleDescriptionChange(e.target.value)}
               placeholder="Almoço, Uber, Salário..."
               required
               className="w-full min-w-0 bg-sand border border-pebble rounded-xl px-4 py-3 text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
@@ -564,7 +656,10 @@ export default function TransactionModal({
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => setCategoryId(cat.id)}
+                  onClick={() => {
+                    setCategoryTouched(true);
+                    setCategoryId(cat.id);
+                  }}
                   className={`flex items-center gap-2 rounded-xl text-xs py-2 px-2.5 text-left transition-all min-w-0 overflow-hidden ${
                     categoryId === cat.id
                       ? 'bg-bark text-cream'
@@ -983,20 +1078,6 @@ export default function TransactionModal({
             )}
           </div>
 
-          <button
-            type="submit"
-            disabled={submitting || deleting}
-            className="w-full bg-bark text-cream rounded-xl py-3.5 font-medium hover:bg-soil transition-colors active:scale-[0.98] disabled:opacity-50 text-sm"
-          >
-            {submitting
-              ? 'Salvando...'
-              : isEditing
-                ? 'Salvar alterações'
-                : isProjected
-                  ? 'Confirmar lançamento'
-                  : 'Adicionar'}
-          </button>
-
           {(isEditing || isProjected) && !confirmingDelete && (
             <button
               type="button"
@@ -1051,6 +1132,51 @@ export default function TransactionModal({
               </div>
             </div>
           )}
+          </div>
+
+          {/* Sticky Footer */}
+          <div className="shrink-0 border-t border-pebble bg-cream px-5 sm:px-6 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2">
+            {submitError && (
+              <div className="bg-clay/10 border border-clay/35 rounded-xl px-3 py-2 flex items-center gap-2 text-xs text-clay font-medium">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              {!isEditing && !isProjected && !onSubmit && (
+                <button
+                  type="submit"
+                  disabled={submitting || deleting}
+                  onClick={() => {
+                    addAnotherRef.current = true;
+                  }}
+                  className="px-3.5 bg-sand hover:bg-pebble/60 border border-pebble text-bark rounded-xl py-3.5 font-medium transition-colors disabled:opacity-50 text-xs inline-flex items-center gap-1 shrink-0"
+                  title="Salvar e continuar lançando outro"
+                >
+                  <Plus size={14} strokeWidth={2} />
+                  <span>Outro</span>
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting || deleting}
+                onClick={() => {
+                  addAnotherRef.current = false;
+                }}
+                className="flex-1 bg-bark text-cream rounded-xl py-3.5 font-medium hover:bg-soil transition-colors active:scale-[0.98] disabled:opacity-50 text-sm"
+              >
+                {submitting
+                  ? 'Salvando...'
+                  : isEditing
+                    ? 'Salvar alterações'
+                    : isProjected
+                      ? 'Confirmar lançamento'
+                      : 'Adicionar'}
+              </button>
+            </div>
+          </div>
         </form>
       </div>
     </div>

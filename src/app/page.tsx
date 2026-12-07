@@ -35,8 +35,14 @@ import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import GrowingTreeBanner from '@/components/GrowingTreeBanner';
 import { usePrivacy } from '@/contexts/PrivacyContext';
+import { useToast } from '@/contexts/ToastContext';
 import { Transaction, PeriodFilter, Wallet, SavingsGoal, PaymentStatus } from '@/lib/types';
 import { getPeriodDates, formatCurrency, getPaymentStatus, getTodayLocalDate } from '@/lib/utils';
+import {
+  getCached,
+  setCached,
+  recordCategorySuggestions,
+} from '@/lib/client-cache';
 
 export default function Dashboard() {
   const [period, setPeriod] = useState<PeriodFilter>({
@@ -63,12 +69,24 @@ export default function Dashboard() {
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
 
   const { valuesHidden } = usePrivacy();
+  const { showToast } = useToast();
 
   const fetchTransactions = useCallback(async () => {
-    setLoading(true);
+    const today = getTodayLocalDate();
+    const isCurrentPeriod = period.startDate <= today && period.endDate >= today;
+    const cacheKey = `home:tx:${period.startDate}:${period.endDate}`;
+    const cached = getCached<{ list: Transaction[]; prevOverdue: Transaction[] }>(
+      cacheKey
+    );
+    if (cached) {
+      setTransactions(cached.list);
+      setOverdueFromPrevious(cached.prevOverdue);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const today = getTodayLocalDate();
-      const isCurrentPeriod = period.startDate <= today && period.endDate >= today;
       const res = await fetch(
         `/api/transactions?startDate=${period.startDate}&endDate=${period.endDate}${
           isCurrentPeriod ? '&includeOverdue=true' : ''
@@ -76,16 +94,21 @@ export default function Dashboard() {
       );
       if (res.ok) {
         const data = await res.json();
-        const list: Transaction[] = Array.isArray(data)
+        const rawList: Transaction[] = Array.isArray(data)
           ? data
           : data.transactions || [];
-        const prevOverdue: Transaction[] = Array.isArray(data?.overdueFromPrevious)
+        const rawPrevOverdue: Transaction[] = Array.isArray(data?.overdueFromPrevious)
           ? data.overdueFromPrevious
           : [];
-        setTransactions(list.map((t) => ({ ...t, amount: Number(t.amount) })));
-        setOverdueFromPrevious(
-          prevOverdue.map((t) => ({ ...t, amount: Number(t.amount) }))
-        );
+        const list = rawList.map((t) => ({ ...t, amount: Number(t.amount) }));
+        const prevOverdue = rawPrevOverdue.map((t) => ({
+          ...t,
+          amount: Number(t.amount),
+        }));
+        setTransactions(list);
+        setOverdueFromPrevious(prevOverdue);
+        setCached(cacheKey, { list, prevOverdue });
+        recordCategorySuggestions(list);
       }
     } catch (err) {
       console.error('Erro ao buscar transações:', err);
@@ -362,6 +385,7 @@ export default function Dashboard() {
   }, [pendingTransactions, todayStr]);
 
   const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
+    const prevStatus = getPaymentStatus(tx, todayStr);
     if (tx.id.startsWith('projected:')) {
       await fetch('/api/transactions', {
         method: 'POST',
@@ -385,10 +409,19 @@ export default function Dashboard() {
         }),
       });
       handleTransactionSaved();
+      showToast({
+        message:
+          nextStatus === 'paid'
+            ? tx.type === 'income'
+              ? 'Marcado como recebido'
+              : 'Marcado como pago'
+            : 'Status atualizado',
+        tone: 'success',
+      });
       return;
     }
 
-    await fetch('/api/transactions', {
+    const res = await fetch('/api/transactions', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -397,7 +430,36 @@ export default function Dashboard() {
         payment_status: nextStatus,
       }),
     });
+    if (!res.ok) {
+      showToast({ message: 'Erro ao atualizar status.', tone: 'error' });
+      return;
+    }
     handleTransactionSaved();
+    showToast({
+      message:
+        nextStatus === 'paid'
+          ? tx.type === 'income'
+            ? 'Marcado como recebido'
+            : 'Marcado como pago'
+          : 'Status atualizado',
+      tone: 'success',
+      actionLabel: prevStatus !== nextStatus ? 'Desfazer' : undefined,
+      onAction:
+        prevStatus !== nextStatus
+          ? async () => {
+              await fetch('/api/transactions', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  id: tx.id,
+                  is_paid: prevStatus === 'paid',
+                  payment_status: prevStatus,
+                }),
+              });
+              handleTransactionSaved();
+            }
+          : undefined,
+    });
   };
 
   return (

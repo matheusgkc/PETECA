@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { format, subMonths, addMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
@@ -24,6 +25,7 @@ import {
   Search,
   X,
   ImagePlus,
+  Settings,
   Sofa,
   Tv,
   Utensils,
@@ -42,7 +44,9 @@ import TransactionList from '@/components/TransactionList';
 import TransactionModal from '@/components/TransactionModal';
 import EmptyState from '@/components/EmptyState';
 import { usePrivacy } from '@/contexts/PrivacyContext';
+import { useToast } from '@/contexts/ToastContext';
 import { formatCurrency, getPaymentStatus, getTodayLocalDate, sanitizeExternalUrl } from '@/lib/utils';
+import { getCached, setCached } from '@/lib/client-cache';
 import type {
   PaymentStatus,
   SharedSettlement,
@@ -140,6 +144,7 @@ export default function SharedPage() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [data, setData] = useState<SharedResponse | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
+  const [payerFilter, setPayerFilter] = useState<'all' | 'matheus' | 'julia'>('all');
   const [loading, setLoading] = useState(true);
   const [savingSettlement, setSavingSettlement] = useState(false);
 
@@ -171,17 +176,27 @@ export default function SharedPage() {
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const { valuesHidden } = usePrivacy();
+  const { showToast } = useToast();
 
   const monthStr = format(currentMonth, 'yyyy-MM');
+  const isCurrentMonth = monthStr === format(new Date(), 'yyyy-MM');
   const todayStr = getTodayLocalDate();
 
   const fetchShared = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = `shared:${monthStr}`;
+    const cached = getCached<SharedResponse>(cacheKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await fetch(`/api/shared?month=${monthStr}`);
       if (res.ok) {
         const json = await res.json();
         setData(json);
+        setCached(cacheKey, json);
       }
     } catch (err) {
       console.error('Erro ao buscar despesas compartilhadas:', err);
@@ -191,13 +206,25 @@ export default function SharedPage() {
   }, [monthStr]);
 
   const fetchWishlist = useCallback(async () => {
-    setWishlistLoading(true);
+    const cached = getCached<{ items: WishlistItem[]; migrationRequired: boolean }>(
+      'wishlist:all'
+    );
+    if (cached) {
+      setWishlist(cached.items);
+      setMigrationRequired(cached.migrationRequired);
+      setWishlistLoading(false);
+    } else {
+      setWishlistLoading(true);
+    }
     try {
       const res = await fetch('/api/wishlist');
       if (res.ok) {
         const json = await res.json();
-        setWishlist(Array.isArray(json.items) ? json.items : []);
-        setMigrationRequired(Boolean(json.migrationRequired));
+        const items = Array.isArray(json.items) ? json.items : [];
+        const migReq = Boolean(json.migrationRequired);
+        setWishlist(items);
+        setMigrationRequired(migReq);
+        setCached('wishlist:all', { items, migrationRequired: migReq });
       }
     } catch (err) {
       console.error('Erro ao buscar lista de desejos:', err);
@@ -238,6 +265,7 @@ export default function SharedPage() {
       });
       if (res.ok) {
         await fetchShared();
+        showToast({ message: 'Acerto do mês registrado!', tone: 'success' });
       }
     } finally {
       setSavingSettlement(false);
@@ -252,6 +280,7 @@ export default function SharedPage() {
       });
       if (res.ok) {
         await fetchShared();
+        showToast({ message: 'Acerto desfeito.', tone: 'default' });
       }
     } finally {
       setSavingSettlement(false);
@@ -259,7 +288,8 @@ export default function SharedPage() {
   };
 
   const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
-    await fetch('/api/shared', {
+    const prevStatus = getPaymentStatus(tx, todayStr);
+    const res = await fetch('/api/shared', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -269,7 +299,32 @@ export default function SharedPage() {
         payment_status: nextStatus,
       }),
     });
+    if (!res.ok) {
+      showToast({ message: 'Erro ao atualizar status.', tone: 'error' });
+      return;
+    }
     fetchShared();
+    showToast({
+      message: nextStatus === 'paid' ? 'Marcado como pago' : 'Status atualizado',
+      tone: 'success',
+      actionLabel: prevStatus !== nextStatus ? 'Desfazer' : undefined,
+      onAction:
+        prevStatus !== nextStatus
+          ? async () => {
+              await fetch('/api/shared', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  id: tx.id,
+                  shared_group_id: tx.shared_group_id || null,
+                  is_paid: prevStatus === 'paid',
+                  payment_status: prevStatus,
+                }),
+              });
+              fetchShared();
+            }
+          : undefined,
+    });
   };
 
   const resetWishForm = () => {
@@ -417,10 +472,15 @@ export default function SharedPage() {
   };
 
   const filteredTransactions = useMemo(() => {
-    const list = data?.transactions || [];
-    if (statusFilter === 'all') return list;
-    return list.filter((t) => getPaymentStatus(t, todayStr) === statusFilter);
-  }, [data?.transactions, statusFilter, todayStr]);
+    let list = data?.transactions || [];
+    if (statusFilter !== 'all') {
+      list = list.filter((t) => getPaymentStatus(t, todayStr) === statusFilter);
+    }
+    if (payerFilter !== 'all') {
+      list = list.filter((t) => (t.shared_paid_by || 'matheus') === payerFilter);
+    }
+    return list;
+  }, [data?.transactions, statusFilter, payerFilter, todayStr]);
 
   const wantedItems = useMemo(
     () => wishlist.filter((w) => w.status === 'wanted'),
@@ -482,7 +542,17 @@ export default function SharedPage() {
             Compras divididas 50/50 e desejos do casal
           </p>
         </div>
-        <EyeToggle />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <EyeToggle />
+          <Link
+            href="/settings"
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
+            aria-label="Configurações"
+            title="Configurações"
+          >
+            <Settings size={18} strokeWidth={1.8} />
+          </Link>
+        </div>
       </div>
 
       {/* Mode Switch: Comprado vs Queremos comprar */}
@@ -538,9 +608,20 @@ export default function SharedPage() {
             >
               <ChevronLeft className="w-4 h-4" strokeWidth={2} />
             </button>
-            <h2 className="text-bark font-semibold capitalize">
-              {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-bark font-semibold capitalize">
+                {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
+              </h2>
+              {!isCurrentMonth && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentMonth(new Date())}
+                  className="px-2 py-0.5 rounded-lg bg-moss/12 text-moss hover:bg-moss hover:text-white text-[10px] font-semibold transition-colors"
+                >
+                  Atual
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setCurrentMonth((prev) => addMonths(prev, 1))}
@@ -720,14 +801,38 @@ export default function SharedPage() {
 
               {/* List */}
               <div>
-                <div className="flex items-center justify-between mb-2 px-1">
+                <div className="flex items-center justify-between gap-2 mb-2 px-1 flex-wrap">
                   <p className="text-stone text-xs font-medium uppercase tracking-wider">
                     Lançamentos compartilhados ({filteredTransactions.length})
                   </p>
+                  {(data.transactions.length > 0 || payerFilter !== 'all') && (
+                    <div className="bg-sand border border-pebble rounded-lg p-0.5 flex gap-0.5">
+                      {(
+                        [
+                          ['all', 'Todos'],
+                          ['matheus', 'Matheus'],
+                          ['julia', 'Julia'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setPayerFilter(key)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors ${
+                            payerFilter === key
+                              ? 'bg-bark text-cream'
+                              : 'text-stone hover:text-bark'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {filteredTransactions.length > 0 && (
                   <p className="text-[11px] text-stone px-1 mb-2.5">
-                    Segure o clique (ou clique com botão direito) para alterar o status.
+                    Toque no status ou segure um item para alterar.
                   </p>
                 )}
                 {filteredTransactions.length === 0 ? (

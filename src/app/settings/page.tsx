@@ -1313,21 +1313,26 @@ export default function SettingsPage() {
 
               <div className="flex items-center gap-1">
                 {confirmDeleteId === cat.id ? (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCategory(cat.id)}
-                      className="px-2.5 py-1 rounded-lg bg-clay text-white text-[11px] font-medium transition-colors"
-                    >
-                      Excluir
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(null)}
-                      className="px-2 py-1 rounded-lg bg-sand text-stone text-[11px] font-medium transition-colors"
-                    >
-                      Não
-                    </button>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="text-[10px] text-clay text-right leading-tight">
+                      Lançamentos ficam como &ldquo;Sem categoria&rdquo;
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCategory(cat.id)}
+                        className="px-2.5 py-1 rounded-lg bg-clay text-white text-[11px] font-medium transition-colors"
+                      >
+                        Excluir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2 py-1 rounded-lg bg-sand text-stone text-[11px] font-medium transition-colors"
+                      >
+                        Não
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <>

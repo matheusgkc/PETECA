@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Check,
@@ -42,9 +42,12 @@ export default function PendingDetailsModal({
   onEditTransaction,
 }: PendingDetailsModalProps) {
   const todayStr = getTodayLocalDate();
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const sheetStartYRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    setSheetDragY(0);
     const scrollY = window.scrollY;
     const html = document.documentElement;
     const body = document.body;
@@ -122,31 +125,63 @@ export default function PendingDetailsModal({
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-lg bg-cream border-t sm:border border-pebble rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden">
-        {/* Handle (mobile) */}
-        <div className="flex justify-center pt-3 pb-1 sm:hidden">
-          <div className="w-10 h-1 bg-pebble rounded-full" />
-        </div>
-
-        {/* Header */}
-        <div className="px-5 py-3.5 border-b border-pebble flex items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-bark text-lg font-semibold leading-tight">
-              {meta.title}
-            </h2>
-            <p className={`text-xs font-semibold tabular-nums mt-0.5 ${meta.totalCls}`}>
-              Total: {kind === 'receivable' ? '+' : ''}
-              {formatCurrency(activeTotal, true)}
-            </p>
+      <div
+        className="relative w-full max-w-lg bg-cream border-t sm:border border-pebble rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden transition-transform duration-150"
+        style={{
+          transform: sheetDragY > 0 ? `translateY(${sheetDragY}px)` : undefined,
+        }}
+      >
+        <div
+          onPointerDown={(e) => {
+            sheetStartYRef.current = e.clientY;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (sheetStartYRef.current === null) return;
+            setSheetDragY(Math.max(0, e.clientY - sheetStartYRef.current));
+          }}
+          onPointerUp={() => {
+            if (sheetStartYRef.current === null) return;
+            sheetStartYRef.current = null;
+            if (sheetDragY > 85) {
+              setSheetDragY(0);
+              onClose();
+            } else {
+              setSheetDragY(0);
+            }
+          }}
+          onPointerCancel={() => {
+            sheetStartYRef.current = null;
+            setSheetDragY(0);
+          }}
+          className="touch-none select-none cursor-grab active:cursor-grabbing shrink-0"
+        >
+          {/* Handle (mobile) */}
+          <div className="flex justify-center pt-3 pb-1 sm:hidden">
+            <div className="w-10 h-1 bg-pebble rounded-full" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-sand border border-pebble text-stone hover:text-bark flex items-center justify-center shrink-0"
-            aria-label="Fechar"
-          >
-            <X size={16} />
-          </button>
+
+          {/* Header */}
+          <div className="px-5 py-3.5 border-b border-pebble flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-bark text-lg font-semibold leading-tight">
+                {meta.title}
+              </h2>
+              <p className={`text-xs font-semibold tabular-nums mt-0.5 ${meta.totalCls}`}>
+                Total: {kind === 'receivable' ? '+' : ''}
+                {formatCurrency(activeTotal, true)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={onClose}
+              className="w-8 h-8 rounded-xl bg-sand border border-pebble text-stone hover:text-bark flex items-center justify-center shrink-0"
+              aria-label="Fechar"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Quick Category Switcher */}

@@ -37,10 +37,27 @@ export function getStageForBalance(
   stage: TreeStage;
   progress: number;
   goalReached: boolean;
+  nextStage: { name: string; missing: number } | null;
 } {
   const safeGoal = goal > 0 ? goal : 15000;
+  const thresholds: { ratio: number; stage: TreeStage }[] = [
+    { ratio: 0.1, stage: TREE_STAGES[1] },
+    { ratio: 0.25, stage: TREE_STAGES[2] },
+    { ratio: 0.5, stage: TREE_STAGES[3] },
+    { ratio: 0.75, stage: TREE_STAGES[4] },
+    { ratio: 1, stage: TREE_STAGES[5] },
+  ];
+
   if (balance <= 0) {
-    return { stage: TREE_STAGES[0], progress: 0, goalReached: false };
+    return {
+      stage: TREE_STAGES[0],
+      progress: 0,
+      goalReached: false,
+      nextStage: {
+        name: TREE_STAGES[1].name,
+        missing: Math.max(0, safeGoal * 0.1 - balance),
+      },
+    };
   }
 
   const ratio = balance / safeGoal;
@@ -54,7 +71,15 @@ export function getStageForBalance(
   else if (ratio >= 0.25) stage = TREE_STAGES[2];
   else if (ratio >= 0.1) stage = TREE_STAGES[1];
 
-  return { stage, progress, goalReached: ratio >= 1 };
+  const upcoming = thresholds.find((t) => ratio < t.ratio);
+  const nextStage = upcoming
+    ? {
+        name: upcoming.stage.name,
+        missing: Math.max(0.01, Math.ceil((safeGoal * upcoming.ratio - balance) * 100) / 100),
+      }
+    : null;
+
+  return { stage, progress, goalReached: ratio >= 1, nextStage };
 }
 
 function MinimalTreeScene({
@@ -382,7 +407,7 @@ export default function GrowingTreeBanner({
     : goal;
 
   const safeGoal = effectiveGoal > 0 ? effectiveGoal : 15000;
-  const { stage, progress, goalReached } = getStageForBalance(
+  const { stage, progress, goalReached, nextStage } = getStageForBalance(
     effectiveBalance,
     safeGoal
   );
@@ -459,10 +484,12 @@ export default function GrowingTreeBanner({
           <div className="pt-0.5">
             {!showAdjust ? (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-stone tabular-nums">
+                <span className="text-[11px] text-stone tabular-nums truncate">
                   {valuesHidden
                     ? '•••• guardado'
-                    : `${Math.min(100, (effectiveBalance / safeGoal) * 100).toFixed(0)}% da meta`}
+                    : nextStage
+                      ? `Faltam ${formatCurrency(nextStage.missing, true)} para ${nextStage.name}`
+                      : `${Math.min(100, (effectiveBalance / safeGoal) * 100).toFixed(0)}% da meta`}
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {onAdjustGoal && (

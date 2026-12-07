@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { format, startOfMonth, endOfMonth, addMonths, subMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Settings } from 'lucide-react';
 import CalendarView from '@/components/CalendarView';
 import TransactionItem from '@/components/TransactionItem';
 import TransactionModal from '@/components/TransactionModal';
@@ -13,6 +14,11 @@ import BranchIcon from '@/components/BranchIcon';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import { Transaction, DaySummary } from '@/lib/types';
 import { formatCurrency } from '@/lib/utils';
+import {
+  getCached,
+  setCached,
+  recordCategorySuggestions,
+} from '@/lib/client-cache';
 
 export default function CalendarPage() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -22,18 +28,32 @@ export default function CalendarPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
 
+  const isCurrentMonth =
+    format(currentMonth, 'yyyy-MM') === format(new Date(), 'yyyy-MM');
+
   const fetchTransactions = useCallback(async () => {
-    setLoading(true);
+    const start = format(startOfMonth(currentMonth), 'yyyy-MM-dd');
+    const end = format(endOfMonth(currentMonth), 'yyyy-MM-dd');
+    const cacheKey = `cal:${start}:${end}`;
+    const cached = getCached<Transaction[]>(cacheKey);
+    if (cached) {
+      setTransactions(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const start = format(startOfMonth(currentMonth), 'yyyy-MM-dd');
-      const end = format(endOfMonth(currentMonth), 'yyyy-MM-dd');
       const res = await fetch(`/api/transactions?startDate=${start}&endDate=${end}`);
       if (res.ok) {
         const data = await res.json();
-        const list: Transaction[] = Array.isArray(data)
+        const rawList: Transaction[] = Array.isArray(data)
           ? data
           : data.transactions || [];
-        setTransactions(list.map((t) => ({ ...t, amount: Number(t.amount) })));
+        const list = rawList.map((t) => ({ ...t, amount: Number(t.amount) }));
+        setTransactions(list);
+        setCached(cacheKey, list);
+        recordCategorySuggestions(list);
       }
     } catch (err) {
       console.error('Erro ao buscar transações:', err);
@@ -96,7 +116,17 @@ export default function CalendarPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="font-display text-bark text-2xl font-medium tracking-tight">Calendário</h1>
-        <EyeToggle />
+        <div className="flex items-center gap-1.5">
+          <EyeToggle />
+          <Link
+            href="/settings"
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
+            aria-label="Configurações"
+            title="Configurações"
+          >
+            <Settings size={18} strokeWidth={1.8} />
+          </Link>
+        </div>
       </div>
 
       {/* Month Navigation */}
@@ -109,9 +139,24 @@ export default function CalendarPage() {
         >
           <ChevronLeft className="w-4 h-4" strokeWidth={2} />
         </button>
-        <h2 className="text-bark font-semibold capitalize">
-          {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
-        </h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-bark font-semibold capitalize">
+            {format(currentMonth, 'MMMM yyyy', { locale: ptBR })}
+          </h2>
+          {!isCurrentMonth && (
+            <button
+              type="button"
+              onClick={() => {
+                const now = new Date();
+                setCurrentMonth(now);
+                setSelectedDate(format(now, 'yyyy-MM-dd'));
+              }}
+              className="px-2 py-0.5 rounded-lg bg-moss/12 text-moss hover:bg-moss hover:text-white text-[10px] font-semibold transition-colors"
+            >
+              Atual
+            </button>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setCurrentMonth((prev) => addMonths(prev, 1))}
@@ -173,13 +218,25 @@ export default function CalendarPage() {
             <p className="text-bark font-medium text-sm">
               {format(new Date(selectedDate + 'T00:00:00'), "dd 'de' MMMM", { locale: ptBR })}
             </p>
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex items-center gap-2.5 text-xs">
               <span className="value text-moss font-medium tabular-nums">
                 +{formatCurrency(dayIncome, true)}
               </span>
               <span className="value text-clay font-medium tabular-nums">
                 -{formatCurrency(dayExpense, true)}
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTransaction(undefined);
+                  setIsModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bark hover:bg-soil text-cream text-[11px] font-medium transition-colors"
+                title="Lançar nesta data"
+              >
+                <Plus size={12} strokeWidth={2.2} />
+                <span>Lançar</span>
+              </button>
             </div>
           </div>
         </div>
@@ -214,6 +271,7 @@ export default function CalendarPage() {
           setSelectedTransaction(undefined);
         }}
         transaction={selectedTransaction}
+        defaultDate={selectedDate}
         onSaved={() => {
           setIsModalOpen(false);
           setSelectedTransaction(undefined);

@@ -236,22 +236,49 @@ export default function TransactionItem({
               </span>
             )}
             {!isDisabledRec && isIncome && status !== 'paid' && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-moss">
-                <Clock size={11} strokeWidth={2} />
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (!onChangeStatus) return;
+                  e.stopPropagation();
+                  setMenuOpen((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-moss/12 text-[10px] font-medium text-moss hover:bg-moss/20 transition-colors"
+                title="Toque para alterar status"
+              >
+                <Clock size={10} strokeWidth={2} />
                 A receber
-              </span>
+              </button>
             )}
             {!isDisabledRec && !isIncome && status === 'overdue' && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-clay">
-                <AlertCircle size={11} strokeWidth={2} />
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (!onChangeStatus) return;
+                  e.stopPropagation();
+                  setMenuOpen((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-clay/12 text-[10px] font-medium text-clay hover:bg-clay/20 transition-colors"
+                title="Toque para marcar como pago"
+              >
+                <AlertCircle size={10} strokeWidth={2} />
                 {transaction.carried_overdue ? 'Vencida (mês anterior)' : 'Vencida'}
-              </span>
+              </button>
             )}
             {!isDisabledRec && !isIncome && status === 'upcoming' && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9A6B20]">
-                <CalendarClock size={11} strokeWidth={2} />
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (!onChangeStatus) return;
+                  e.stopPropagation();
+                  setMenuOpen((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#D4A359]/18 text-[10px] font-medium text-[#9A6B20] hover:bg-[#D4A359]/28 transition-colors"
+                title="Toque para alterar status"
+              >
+                <CalendarClock size={10} strokeWidth={2} />
                 A vencer
-              </span>
+              </button>
             )}
             {transaction.time && (
               <span className="text-[11px] text-stone tabular-nums">

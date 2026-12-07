@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import {
   RefreshCw,
   Search,
@@ -10,6 +11,8 @@ import {
   AlertTriangle,
   CalendarClock,
   ArrowDownLeft,
+  Settings,
+  X,
 } from 'lucide-react';
 import PeriodSelector from '@/components/PeriodSelector';
 import TransactionList from '@/components/TransactionList';
@@ -18,6 +21,7 @@ import EyeToggle from '@/components/EyeToggle';
 import BranchIcon from '@/components/BranchIcon';
 import EmptyState from '@/components/EmptyState';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
+import { useToast } from '@/contexts/ToastContext';
 import { Transaction, PeriodFilter, Category, Wallet, PaymentStatus } from '@/lib/types';
 import {
   getPeriodDates,
@@ -25,6 +29,11 @@ import {
   getPaymentStatus,
   getTodayLocalDate,
 } from '@/lib/utils';
+import {
+  getCached,
+  setCached,
+  recordCategorySuggestions,
+} from '@/lib/client-cache';
 
 type FilterTab = 'all' | 'income' | 'expense' | 'apple_pay';
 type NatureFilter = 'all' | 'fixed' | 'variable' | 'installment' | 'recurring';
@@ -52,6 +61,7 @@ export default function TransactionsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
+  const { showToast } = useToast();
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -63,10 +73,21 @@ export default function TransactionsPage() {
   }, []);
 
   const fetchTransactions = useCallback(async () => {
-    setLoading(true);
+    const today = getTodayLocalDate();
+    const isCurrentPeriod = period.startDate <= today && period.endDate >= today;
+    const cacheKey = `tx:${period.startDate}:${period.endDate}`;
+    const cached = getCached<{ list: Transaction[]; prevOverdue: Transaction[] }>(
+      cacheKey
+    );
+    if (cached) {
+      setTransactions(cached.list);
+      setOverdueFromPrevious(cached.prevOverdue);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const today = getTodayLocalDate();
-      const isCurrentPeriod = period.startDate <= today && period.endDate >= today;
       const res = await fetch(
         `/api/transactions?startDate=${period.startDate}&endDate=${period.endDate}${
           isCurrentPeriod ? '&includeOverdue=true' : ''
@@ -74,16 +95,21 @@ export default function TransactionsPage() {
       );
       if (res.ok) {
         const data = await res.json();
-        const list: Transaction[] = Array.isArray(data)
+        const rawList: Transaction[] = Array.isArray(data)
           ? data
           : data.transactions || [];
-        const prevOverdue: Transaction[] = Array.isArray(data?.overdueFromPrevious)
+        const rawPrevOverdue: Transaction[] = Array.isArray(data?.overdueFromPrevious)
           ? data.overdueFromPrevious
           : [];
-        setTransactions(list.map((t) => ({ ...t, amount: Number(t.amount) })));
-        setOverdueFromPrevious(
-          prevOverdue.map((t) => ({ ...t, amount: Number(t.amount) }))
-        );
+        const list = rawList.map((t) => ({ ...t, amount: Number(t.amount) }));
+        const prevOverdue = rawPrevOverdue.map((t) => ({
+          ...t,
+          amount: Number(t.amount),
+        }));
+        setTransactions(list);
+        setOverdueFromPrevious(prevOverdue);
+        setCached(cacheKey, { list, prevOverdue });
+        recordCategorySuggestions(list);
       }
     } catch (err) {
       console.error('Erro ao buscar transações:', err);
@@ -306,6 +332,7 @@ export default function TransactionsPage() {
   };
 
   const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
+    const prevStatus = getPaymentStatus(tx, todayStr);
     if (tx.id.startsWith('projected:')) {
       await fetch('/api/transactions', {
         method: 'POST',
@@ -329,10 +356,19 @@ export default function TransactionsPage() {
         }),
       });
       fetchTransactions();
+      showToast({
+        message:
+          nextStatus === 'paid'
+            ? tx.type === 'income'
+              ? 'Marcado como recebido'
+              : 'Marcado como pago'
+            : 'Status atualizado',
+        tone: 'success',
+      });
       return;
     }
 
-    await fetch('/api/transactions', {
+    const res = await fetch('/api/transactions', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -341,7 +377,36 @@ export default function TransactionsPage() {
         payment_status: nextStatus,
       }),
     });
+    if (!res.ok) {
+      showToast({ message: 'Erro ao atualizar status.', tone: 'error' });
+      return;
+    }
     fetchTransactions();
+    showToast({
+      message:
+        nextStatus === 'paid'
+          ? tx.type === 'income'
+            ? 'Marcado como recebido'
+            : 'Marcado como pago'
+          : 'Status atualizado',
+      tone: 'success',
+      actionLabel: prevStatus !== nextStatus ? 'Desfazer' : undefined,
+      onAction:
+        prevStatus !== nextStatus
+          ? async () => {
+              await fetch('/api/transactions', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  id: tx.id,
+                  is_paid: prevStatus === 'paid',
+                  payment_status: prevStatus,
+                }),
+              });
+              fetchTransactions();
+            }
+          : undefined,
+    });
   };
 
   return (
@@ -360,6 +425,14 @@ export default function TransactionsPage() {
           >
             <RefreshCw className={`w-[18px] h-[18px] ${loading ? 'animate-spin' : ''}`} strokeWidth={1.8} />
           </button>
+          <Link
+            href="/settings"
+            className="p-2 rounded-xl bg-cream border border-pebble text-stone hover:text-bark transition-colors"
+            aria-label="Configurações"
+            title="Configurações"
+          >
+            <Settings size={18} strokeWidth={1.8} />
+          </Link>
         </div>
       </div>
 
@@ -649,15 +722,119 @@ export default function TransactionsPage() {
         </div>
       )}
 
+      {/* Active Filter Chips */}
+      {(activeTab !== 'all' ||
+        statusFilter !== 'all' ||
+        activeAdvancedCount > 0 ||
+        searchQuery.trim() !== '') && (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {activeTab !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('all')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bark text-cream text-[11px] font-medium"
+            >
+              <span>{tabs.find((t) => t.key === activeTab)?.label}</span>
+              <X size={11} />
+            </button>
+          )}
+          {statusFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bark text-cream text-[11px] font-medium"
+            >
+              <span>
+                {statusFilter === 'paid'
+                  ? 'Pagos'
+                  : statusFilter === 'overdue'
+                    ? 'Vencidos'
+                    : statusFilter === 'upcoming'
+                      ? 'A vencer'
+                      : 'A receber'}
+              </span>
+              <X size={11} />
+            </button>
+          )}
+          {selectedCategoryId !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId('all')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sand border border-pebble text-bark text-[11px] font-medium"
+            >
+              <span>
+                {categories.find((c) => c.id === selectedCategoryId)?.name || 'Categoria'}
+              </span>
+              <X size={11} />
+            </button>
+          )}
+          {selectedWalletId !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSelectedWalletId('all')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sand border border-pebble text-bark text-[11px] font-medium"
+            >
+              <span>
+                {activeWallets.find((w) => w.id === selectedWalletId)?.name || 'Conta'}
+              </span>
+              <X size={11} />
+            </button>
+          )}
+          {natureFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setNatureFilter('all')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sand border border-pebble text-bark text-[11px] font-medium"
+            >
+              <span>
+                {natureFilter === 'fixed'
+                  ? 'Fixos'
+                  : natureFilter === 'variable'
+                    ? 'Variáveis'
+                    : natureFilter === 'installment'
+                      ? 'Parcelados'
+                      : 'Recorrentes'}
+              </span>
+              <X size={11} />
+            </button>
+          )}
+          {searchQuery.trim() !== '' && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sand border border-pebble text-bark text-[11px] font-medium"
+            >
+              <span>&ldquo;{searchQuery.trim()}&rdquo;</span>
+              <X size={11} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('all');
+              setStatusFilter('all');
+              setSelectedCategoryId('all');
+              setSelectedWalletId('all');
+              setNatureFilter('all');
+              setSortBy('insertion');
+              setSearchQuery('');
+            }}
+            className="text-[11px] font-medium text-clay hover:underline px-1.5 py-1"
+          >
+            Limpar tudo
+          </button>
+        </div>
+      )}
+
       {/* Subtle Hold Hint */}
-      {!loading && filteredTransactions.length > 0 && (
+      {filteredTransactions.length > 0 && (
         <p className="text-[11px] text-stone px-1">
-          Segure o clique (ou clique com botão direito) em uma compra para definir como Pago, A vencer ou Vencida.
+          Toque no status ou segure uma compra para alterar entre Pago, A vencer e Vencida.
         </p>
       )}
 
       {/* Transaction List */}
-      {loading ? (
+      {loading && transactions.length === 0 ? (
         <LoadingSkeleton type="list" count={8} />
       ) : filteredTransactions.length === 0 ? (
         <EmptyState

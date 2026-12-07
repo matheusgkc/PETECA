@@ -72,6 +72,10 @@ export default function PeriodSelector({
   const activeLabel = periodLabel ?? (period ? computePeriodLabel(period) : '');
   const startVal = customStartDate ?? period?.startDate ?? '';
   const endVal = customEndDate ?? period?.endDate ?? '';
+  const currentBounds = getPeriodDates(activeType);
+  const isCurrentPeriod = period
+    ? period.startDate <= currentBounds.endDate && period.endDate >= currentBounds.startDate
+    : true;
 
   const handleTabClick = (nextType: PeriodType) => {
     if (onPeriodChange) {
@@ -161,7 +165,20 @@ export default function PeriodSelector({
           >
             <ChevronLeft className="w-4 h-4" strokeWidth={2} />
           </button>
-          <p className="text-bark font-semibold capitalize">{activeLabel}</p>
+          <div className="flex items-center gap-2 min-w-0">
+            <p className="text-bark font-semibold capitalize truncate">{activeLabel}</p>
+            {!isCurrentPeriod && onChange && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({ type: activeType, ...getPeriodDates(activeType) })
+                }
+                className="px-2 py-0.5 rounded-lg bg-moss/12 text-moss hover:bg-moss hover:text-white text-[10px] font-semibold transition-colors shrink-0"
+              >
+                {activeType === 'day' ? 'Hoje' : 'Atual'}
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => handleNavigate('next')}

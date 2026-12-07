@@ -17,16 +17,26 @@ export default function BottomNav() {
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-30 bg-dark-bark border-t border-bark/40 pb-[env(safe-area-inset-bottom)]">
-      <div className="max-w-lg mx-auto flex items-center justify-around px-1 py-2.5">
+      <div className="max-w-lg mx-auto flex items-center justify-around px-1 py-2">
         {tabs.map(({ href, icon: Icon, label }) => {
           const active = pathname === href;
           return (
-            <Link key={href} href={href} className="flex flex-col items-center gap-1 px-2.5 py-1">
-              <Icon
-                size={20}
-                className={active ? 'text-cream' : 'text-cream/50'}
-                strokeWidth={active ? 2.1 : 1.7}
-              />
+            <Link
+              key={href}
+              href={href}
+              className="flex flex-col items-center gap-0.5 px-2.5 py-1 group"
+            >
+              <span
+                className={`px-3 py-1 rounded-xl transition-colors ${
+                  active ? 'bg-cream/15' : 'group-hover:bg-cream/5'
+                }`}
+              >
+                <Icon
+                  size={19}
+                  className={active ? 'text-cream' : 'text-cream/50'}
+                  strokeWidth={active ? 2.2 : 1.7}
+                />
+              </span>
               <span
                 className={`text-[10px] font-medium tracking-wide ${active ? 'text-cream' : 'text-cream/50'}`}
               >
