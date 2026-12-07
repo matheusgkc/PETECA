@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 
 interface PrivacyContextType {
   valuesHidden: boolean;
@@ -25,7 +25,7 @@ export function PrivacyProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const togglePrivacy = () => {
+  const togglePrivacy = useCallback(() => {
     setValuesHidden((prev) => {
       const next = !prev;
       localStorage.setItem('anota_privacy', String(next));
@@ -33,12 +33,15 @@ export function PrivacyProvider({ children }: { children: ReactNode }) {
       else document.body.classList.remove('hide-values');
       return next;
     });
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ valuesHidden, isHidden: valuesHidden, togglePrivacy }),
+    [valuesHidden, togglePrivacy]
+  );
 
   return (
-    <PrivacyContext.Provider
-      value={{ valuesHidden, isHidden: valuesHidden, togglePrivacy }}
-    >
+    <PrivacyContext.Provider value={value}>
       {children}
     </PrivacyContext.Provider>
   );

@@ -2,20 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest, normalizeUserId } from '@/lib/auth';
 import { getRootStore, getUserStore, saveUserStores } from '@/lib/mock-data';
-import { getTodayLocalDate, getPaymentStatus } from '@/lib/utils';
+import { getTodayLocalDate, getPaymentStatus, getMonthRange } from '@/lib/utils';
 import type { SharedSettlement, Transaction } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
-
-function getMonthRange(monthStr: string) {
-  const [year, month] = monthStr.split('-').map(Number);
-  const start = new Date(Date.UTC(year, month - 1, 1));
-  const end = new Date(Date.UTC(year, month, 0));
-  return {
-    startDate: start.toISOString().split('T')[0],
-    endDate: end.toISOString().split('T')[0],
-  };
-}
 
 /**
  * Merges paired split transactions (sharing `shared_group_id`) back into one
@@ -407,8 +397,8 @@ export async function PATCH(request: NextRequest) {
       });
 
     const { error } = sharedGroupId
-      ? await query.eq('shared_group_id', sharedGroupId)
-      : await query.eq('id', id!);
+      ? await query.eq('shared_group_id', sharedGroupId).eq('is_shared', true)
+      : await query.eq('id', id!).eq('user_id', user.id).eq('is_shared', true);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

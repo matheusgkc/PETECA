@@ -3,6 +3,7 @@ import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest } from '@/lib/auth';
 import { getRootStore, saveUserStores } from '@/lib/mock-data';
 import { detectStoreName } from '@/lib/product-scraper';
+import { sanitizeExternalUrl, sanitizeWishlistImageUrl } from '@/lib/utils';
 import type { WishlistItem, WishlistPriority } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -89,11 +90,8 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const title = typeof body?.title === 'string' ? body.title.trim() : '';
-    const rawUrl = typeof body?.url === 'string' && body.url.trim() ? body.url.trim() : null;
-    const rawImage =
-      typeof body?.image_url === 'string' && body.image_url.trim()
-        ? body.image_url.trim()
-        : null;
+    const rawUrl = sanitizeExternalUrl(body?.url);
+    const rawImage = sanitizeWishlistImageUrl(body?.image_url);
     let storeName =
       typeof body?.store_name === 'string' && body.store_name.trim()
         ? body.store_name.trim()

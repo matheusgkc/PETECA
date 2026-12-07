@@ -5,7 +5,7 @@ import { format, subMonths, addMonths } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight, TrendingUp, TrendingDown } from 'lucide-react';
 import MonthlyReportComponent from '@/components/MonthlyReport';
-import IncomeExpenseChart from '@/components/IncomeExpenseChart';
+import { IncomeExpenseChart } from '@/components/Charts';
 import EyeToggle from '@/components/EyeToggle';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
 import { usePrivacy } from '@/contexts/PrivacyContext';

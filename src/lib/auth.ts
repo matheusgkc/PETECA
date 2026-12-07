@@ -69,22 +69,26 @@ export async function hashPassword(password: string, existingSalt?: string): Pro
   return `${salt}:${toHex(new Uint8Array(digest))}`;
 }
 
+export function timingSafeEqualStrings(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 export async function verifyPassword(
   password: string,
   storedHash: string | null | undefined,
   userId: UserId
 ): Promise<boolean> {
   if (!storedHash || !storedHash.includes(':')) {
-    return ACCOUNTS[userId].password === password;
+    return timingSafeEqualStrings(ACCOUNTS[userId].password, password);
   }
   const [salt] = storedHash.split(':');
   const candidate = await hashPassword(password, salt);
-  if (candidate.length !== storedHash.length) return false;
-  let diff = 0;
-  for (let i = 0; i < candidate.length; i++) {
-    diff |= candidate.charCodeAt(i) ^ storedHash.charCodeAt(i);
-  }
-  return diff === 0;
+  return timingSafeEqualStrings(candidate, storedHash);
 }
 
 async function signPayload(payloadB64: string): Promise<string> {
@@ -114,15 +118,6 @@ export function getUserById(id: string | null | undefined): AppUser | null {
   return user;
 }
 
-export function authenticateUser(username: string, password: string): AppUser | null {
-  const uid = normalizeUserId(username);
-  if (!uid) return null;
-  const account = ACCOUNTS[uid];
-  if (account.password !== password) return null;
-  const { password: _, ...user } = account;
-  return user;
-}
-
 export async function createSessionToken(
   userId: UserId,
   rememberMe: boolean = true
@@ -147,13 +142,7 @@ export async function verifySessionToken(token: string | undefined | null): Prom
 
   try {
     const expectedSig = await signPayload(payloadB64);
-    if (expectedSig.length !== sigB64.length) return null;
-
-    let diff = 0;
-    for (let i = 0; i < expectedSig.length; i++) {
-      diff |= expectedSig.charCodeAt(i) ^ sigB64.charCodeAt(i);
-    }
-    if (diff !== 0) return null;
+    if (!timingSafeEqualStrings(expectedSig, sigB64)) return null;
 
     const decoded = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadB64))) as {
       uid?: string;

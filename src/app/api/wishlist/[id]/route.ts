@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest } from '@/lib/auth';
 import { getRootStore, saveUserStores } from '@/lib/mock-data';
-import { scrapeProductFromUrl } from '@/lib/product-scraper';
+import { sanitizeExternalUrl, sanitizeWishlistImageUrl } from '@/lib/utils';
 
 export async function PUT(
   request: NextRequest,
@@ -29,8 +29,8 @@ export async function PUT(
       if (typeof body.title === 'string' && body.title.trim()) {
         next.title = body.title.trim();
       }
-      if ('url' in body) next.url = body.url || null;
-      if ('image_url' in body) next.image_url = body.image_url || null;
+      if ('url' in body) next.url = sanitizeExternalUrl(body.url);
+      if ('image_url' in body) next.image_url = sanitizeWishlistImageUrl(body.image_url);
       if ('store_name' in body) next.store_name = body.store_name || null;
       if ('priority' in body) next.priority = body.priority;
       if ('notes' in body) next.notes = body.notes || null;
@@ -89,8 +89,8 @@ export async function PUT(
     if (typeof body.title === 'string' && body.title.trim()) {
       updates.title = body.title.trim();
     }
-    if ('url' in body) updates.url = body.url || null;
-    if ('image_url' in body) updates.image_url = body.image_url || null;
+    if ('url' in body) updates.url = sanitizeExternalUrl(body.url);
+    if ('image_url' in body) updates.image_url = sanitizeWishlistImageUrl(body.image_url);
     if ('store_name' in body) updates.store_name = body.store_name || null;
     if (body.priority === 'alta' || body.priority === 'media' || body.priority === 'baixa') {
       updates.priority = body.priority;
@@ -146,111 +146,6 @@ export async function PUT(
       previous_price: data.previous_price !== null ? Number(data.previous_price) : null,
       target_price: data.target_price !== null ? Number(data.target_price) : null,
       lowest_price: data.lowest_price !== null ? Number(data.lowest_price) : null,
-    });
-  } catch {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
-
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  try {
-    const user = await getSessionUserFromRequest(request);
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    if (!isSupabaseConfigured()) {
-      const root = getRootStore();
-      const item = (root.coupleWishlist || []).find((i) => i.id === params.id);
-      if (!item || !item.url) {
-        return NextResponse.json({ error: 'Item sem URL' }, { status: 400 });
-      }
-      const scraped = await scrapeProductFromUrl(item.url);
-      const now = new Date().toISOString();
-      item.last_checked_at = now;
-      if (scraped.image_url && !item.image_url) item.image_url = scraped.image_url;
-      if (scraped.store_name && !item.store_name) item.store_name = scraped.store_name;
-      let priceDropped = false;
-      if (scraped.price !== null) {
-        if (item.current_price && scraped.price !== item.current_price) {
-          item.previous_price = item.current_price;
-          if (scraped.price < item.current_price) priceDropped = true;
-        }
-        if (!item.initial_price) item.initial_price = scraped.price;
-        if (!item.lowest_price || scraped.price < item.lowest_price) {
-          item.lowest_price = scraped.price;
-        }
-        item.current_price = scraped.price;
-      }
-      item.updated_at = now;
-      saveUserStores();
-      return NextResponse.json({ item, scraped, priceDropped });
-    }
-
-    const supabase = createServerClient();
-    const { data: prev } = await supabase
-      .from('couple_wishlist')
-      .select('*')
-      .eq('id', params.id)
-      .maybeSingle();
-
-    if (!prev || !prev.url) {
-      return NextResponse.json({ error: 'Item sem URL para atualizar' }, { status: 400 });
-    }
-
-    const scraped = await scrapeProductFromUrl(prev.url);
-    const now = new Date().toISOString();
-    const updates: Record<string, unknown> = {
-      last_checked_at: now,
-      updated_at: now,
-    };
-
-    if (scraped.image_url && !prev.image_url) updates.image_url = scraped.image_url;
-    if (scraped.store_name && !prev.store_name) updates.store_name = scraped.store_name;
-
-    let priceDropped = false;
-    const prevCurrent = prev.current_price !== null ? Number(prev.current_price) : null;
-    const prevLowest = prev.lowest_price !== null ? Number(prev.lowest_price) : null;
-
-    if (scraped.price !== null) {
-      if (prevCurrent !== null && scraped.price !== prevCurrent) {
-        updates.previous_price = prevCurrent;
-        if (scraped.price < prevCurrent) priceDropped = true;
-      }
-      if (prev.initial_price === null) {
-        updates.initial_price = scraped.price;
-      }
-      if (prevLowest === null || scraped.price < prevLowest) {
-        updates.lowest_price = scraped.price;
-      }
-      updates.current_price = scraped.price;
-    }
-
-    const { data, error } = await supabase
-      .from('couple_wishlist')
-      .update(updates)
-      .eq('id', params.id)
-      .select()
-      .single();
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({
-      item: {
-        ...data,
-        initial_price: data.initial_price !== null ? Number(data.initial_price) : null,
-        current_price: data.current_price !== null ? Number(data.current_price) : null,
-        previous_price: data.previous_price !== null ? Number(data.previous_price) : null,
-        target_price: data.target_price !== null ? Number(data.target_price) : null,
-        lowest_price: data.lowest_price !== null ? Number(data.lowest_price) : null,
-      },
-      scraped,
-      priceDropped,
     });
   } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

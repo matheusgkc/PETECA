@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import CalendarView from '@/components/CalendarView';
 import TransactionItem from '@/components/TransactionItem';
 import TransactionModal from '@/components/TransactionModal';
-import IncomeExpenseChart from '@/components/IncomeExpenseChart';
+import { IncomeExpenseChart } from '@/components/Charts';
 import EyeToggle from '@/components/EyeToggle';
 import BranchIcon from '@/components/BranchIcon';
 import LoadingSkeleton from '@/components/LoadingSkeleton';

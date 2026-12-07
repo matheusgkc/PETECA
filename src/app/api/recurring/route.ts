@@ -50,17 +50,33 @@ export async function POST(request: NextRequest) {
       return processRecurringForUser(user.id);
     }
 
+    const type = body?.type === 'income' || body?.type === 'expense' ? body.type : null;
+    const description = typeof body?.description === 'string' ? body.description.trim() : '';
+    const amount = Number(body?.amount);
+    if (!type || !description || !Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json(
+        { error: 'Tipo, descrição e valor positivo são obrigatórios' },
+        { status: 400 }
+      );
+    }
+    const interval =
+      body?.recurrence_interval === 'daily' ||
+      body?.recurrence_interval === 'weekly' ||
+      body?.recurrence_interval === 'yearly'
+        ? body.recurrence_interval
+        : 'monthly';
+
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
       const cat = store.categories.find((c) => c.id === body.category_id);
       const newTpl: RecurringTemplate = {
         id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        type: body.type,
-        amount: Number(body.amount),
-        description: body.description,
+        type,
+        amount,
+        description,
         category_id: body.category_id || '',
         category: cat,
-        recurrence_interval: body.recurrence_interval || 'monthly',
+        recurrence_interval: interval,
         recurrence_day: body.recurrence_day || null,
         next_date: body.next_date || new Date().toISOString().split('T')[0],
         is_active: true,
@@ -75,11 +91,11 @@ export async function POST(request: NextRequest) {
       .from('recurring_templates')
       .insert({
         user_id: user.id,
-        type: body.type,
-        amount: body.amount,
-        description: body.description,
+        type,
+        amount,
+        description,
         category_id: body.category_id || null,
-        recurrence_interval: body.recurrence_interval,
+        recurrence_interval: interval,
         next_date: body.next_date || new Date().toISOString().split('T')[0],
         is_active: true,
       })
@@ -107,7 +123,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { id, ...updates } = body;
+    const id = typeof body?.id === 'string' ? body.id : '';
 
     if (!id) {
       return NextResponse.json(
@@ -115,6 +131,33 @@ export async function PUT(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    const updates: Record<string, unknown> = {};
+    if (typeof body.description === 'string' && body.description.trim()) {
+      updates.description = body.description.trim();
+    }
+    if (body.amount !== undefined && Number.isFinite(Number(body.amount)) && Number(body.amount) > 0) {
+      updates.amount = Number(body.amount);
+    }
+    if (
+      body.recurrence_interval === 'daily' ||
+      body.recurrence_interval === 'weekly' ||
+      body.recurrence_interval === 'monthly' ||
+      body.recurrence_interval === 'yearly'
+    ) {
+      updates.recurrence_interval = body.recurrence_interval;
+    }
+    if (body.recurrence_day !== undefined) {
+      updates.recurrence_day = body.recurrence_day
+        ? Math.min(31, Math.max(1, Number(body.recurrence_day)))
+        : null;
+    }
+    if (body.category_id !== undefined) updates.category_id = body.category_id || null;
+    if (body.wallet_id !== undefined) updates.wallet_id = body.wallet_id || null;
+    if (typeof body.next_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.next_date)) {
+      updates.next_date = body.next_date;
+    }
+    if (typeof body.is_active === 'boolean') updates.is_active = body.is_active;
 
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);

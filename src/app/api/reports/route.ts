@@ -2,22 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import { getSessionUserFromRequest } from '@/lib/auth';
 import { getUserStore } from '@/lib/mock-data';
+import { getMonthRange } from '@/lib/utils';
 import {
   syncAndMaterializeRecurring,
   projectRecurringForPeriod,
   markDisabledRecurringTransactions,
 } from '@/lib/recurring';
 import type { Category, CategorySummary, Transaction } from '@/lib/types';
-
-function getMonthRange(monthStr: string) {
-  const [year, month] = monthStr.split('-').map(Number);
-  const start = new Date(Date.UTC(year, month - 1, 1));
-  const end = new Date(Date.UTC(year, month, 0));
-  return {
-    startDate: start.toISOString().split('T')[0],
-    endDate: end.toISOString().split('T')[0],
-  };
-}
 
 function getPreviousMonth(monthStr: string): string {
   const [year, month] = monthStr.split('-').map(Number);
@@ -177,6 +168,8 @@ export async function GET(request: NextRequest) {
 
     const prevBalance = prevIncome - prevExpense;
 
+    const userCategoryMap = new Map(userCategories.map((c) => [c.id, c]));
+
     // Expense breakdown by category
     const categoryMap = new Map<
       string,
@@ -188,7 +181,7 @@ export async function GET(request: NextRequest) {
       .forEach((t) => {
         const catId = t.category_id || 'uncategorized';
         const existing = categoryMap.get(catId);
-        const cat = t.category || store.categories.find((c) => c.id === catId);
+        const cat = t.category || userCategoryMap.get(catId);
         if (existing) {
           existing.total += Number(t.amount);
           existing.count += 1;

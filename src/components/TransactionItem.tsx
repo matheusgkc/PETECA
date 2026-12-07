@@ -67,6 +67,8 @@ export default function TransactionItem({
     }
   };
 
+  useEffect(() => () => clearHold(), []);
+
   const startHold = () => {
     if (!onChangeStatus || isDisabledRec) return;
     clearHold();
@@ -198,7 +200,7 @@ export default function TransactionItem({
                   {transaction.is_shared && (
                     <>
                       <span>•</span>
-                      <span className="inline-flex items-center gap-0.5 text-moss tabular-nums">
+                      <span className="value inline-flex items-center gap-0.5 text-moss tabular-nums">
                         <Users size={10} strokeWidth={2} />
                         {showCasalMeta
                           ? `${paidByLabel ? `Pago por ${paidByLabel} • ` : ''}${formatCurrency(transaction.amount / 2, true)} cada`
@@ -242,7 +244,7 @@ export default function TransactionItem({
             {!isDisabledRec && !isIncome && status === 'overdue' && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-clay">
                 <AlertCircle size={11} strokeWidth={2} />
-                Vencida
+                {transaction.carried_overdue ? 'Vencida (mês anterior)' : 'Vencida'}
               </span>
             )}
             {!isDisabledRec && !isIncome && status === 'upcoming' && (

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
-import { normalizeUserId } from '@/lib/auth';
+import { normalizeUserId, timingSafeEqualStrings } from '@/lib/auth';
 import { getUserStore, saveUserStores } from '@/lib/mock-data';
 import { Transaction } from '@/lib/types';
 
@@ -50,7 +50,10 @@ export async function POST(request: NextRequest) {
     const expectedKey = process.env.API_SECRET_KEY || 'your_api_secret_key';
 
     // Allow in dev mode if expectedKey is default or matched
-    if (expectedKey !== 'your_api_secret_key' && (!providedKey || providedKey !== expectedKey)) {
+    if (
+      expectedKey !== 'your_api_secret_key' &&
+      (typeof providedKey !== 'string' || !timingSafeEqualStrings(providedKey, expectedKey))
+    ) {
       return NextResponse.json(
         { error: 'Unauthorized' },
         { status: 401, headers: corsHeaders }
@@ -119,7 +122,8 @@ export async function POST(request: NextRequest) {
       }
 
       const defaultCard =
-        store.wallets.find((w) => w.kind === 'credit_card') || store.wallets[0];
+        store.wallets.find((w) => w.kind === 'credit_card' && w.is_active !== false) ||
+        store.wallets.find((w) => w.is_active !== false);
       const cat = store.categories.find((c) => c.id === category_id);
       const newTx: Transaction = {
         id: `tx-apple-${Date.now()}`,
@@ -214,6 +218,7 @@ export async function POST(request: NextRequest) {
         .select('id')
         .eq('user_id', targetUserId)
         .eq('kind', 'credit_card')
+        .neq('is_active', false)
         .limit(1)
         .maybeSingle();
       if (cardWallet?.id) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   X,
   ChevronDown,
@@ -59,7 +59,10 @@ export default function TransactionModal({
   const [fetchedCategories, setFetchedCategories] = useState<Category[]>([]);
   const [fetchedWallets, setFetchedWallets] = useState<Wallet[]>([]);
   const categories = providedCategories ?? fetchedCategories;
-  const allWallets = fetchedWallets.length > 0 ? fetchedWallets : (providedWallets ?? []);
+  const allWallets = useMemo(
+    () => (fetchedWallets.length > 0 ? fetchedWallets : (providedWallets ?? [])),
+    [fetchedWallets, providedWallets]
+  );
 
   const [type, setType] = useState<'income' | 'expense'>(transaction?.type ?? initialType);
   const [amount, setAmount] = useState('');
@@ -104,8 +107,12 @@ export default function TransactionModal({
   );
 
   // Disabled wallets must vanish from Nova transação; only show on edit if already linked
-  const visibleWallets = allWallets.filter(
-    (w) => w.is_active !== false || (isEditing && w.id === walletId)
+  const visibleWallets = useMemo(
+    () =>
+      allWallets.filter(
+        (w) => w.is_active !== false || (isEditing && w.id === walletId)
+      ),
+    [allWallets, isEditing, walletId]
   );
 
   useEffect(() => {
@@ -243,7 +250,10 @@ export default function TransactionModal({
     initialValues?.notes,
   ]);
 
-  const filteredCategories = categories.filter((c) => c.type === type);
+  const filteredCategories = useMemo(
+    () => categories.filter((c) => c.type === type),
+    [categories, type]
+  );
 
   useEffect(() => {
     if (!isOpen || transaction) return;

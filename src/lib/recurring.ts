@@ -2,13 +2,10 @@ import { NextResponse } from 'next/server';
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase';
 import type { UserId } from '@/lib/auth';
 import { getUserStore, saveUserStores } from '@/lib/mock-data';
+import { getTodayLocalDate } from '@/lib/utils';
 import type { Category, RecurringTemplate, Transaction } from '@/lib/types';
 
-export function getBrazilTodayDate(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-  }).format(new Date());
-}
+export { getTodayLocalDate as getBrazilTodayDate };
 
 function daysInMonth(year: number, month1Based: number): number {
   return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
@@ -85,7 +82,7 @@ export async function syncAndMaterializeRecurring(
 async function runSyncAndMaterializeRecurring(
   userId: UserId
 ): Promise<RecurringTemplate[]> {
-  const today = getBrazilTodayDate();
+  const today = getTodayLocalDate();
 
   if (!isSupabaseConfigured()) {
     const store = getUserStore(userId);
@@ -339,7 +336,7 @@ export function markDisabledRecurringTransactions(
   allTemplates: RecurringTemplate[],
   transactions: Transaction[]
 ): Transaction[] {
-  const today = getBrazilTodayDate();
+  const today = getTodayLocalDate();
   const activeKeys = new Set(
     allTemplates
       .filter((t) => t.is_active)
@@ -375,7 +372,7 @@ export function projectRecurringForPeriod(
   endDate?: string | null
 ): Transaction[] {
   if (!endDate) return [];
-  const today = getBrazilTodayDate();
+  const today = getTodayLocalDate();
   if (endDate <= today) return [];
 
   const minDate = startDate && startDate > today ? startDate : today;
@@ -684,7 +681,7 @@ export async function deleteRecurringSeries(
 
 export async function processRecurringForUser(userId: UserId) {
   try {
-    const today = getBrazilTodayDate();
+    const today = getTodayLocalDate();
     if (!isSupabaseConfigured()) {
       const store = getUserStore(userId);
       const beforeCount = store.transactions.length;

@@ -238,6 +238,11 @@ export default function PendingDetailsModal({
                             <Calendar size={10} />
                             {formatDateShort(dueRef)}
                           </span>
+                          {tx.carried_overdue && (
+                            <span className="px-1.5 py-0.5 rounded bg-clay/12 text-clay text-[10px] font-medium">
+                              Mês anterior
+                            </span>
+                          )}
                           {tx.wallet?.name && (
                             <span className="inline-flex items-center gap-1 truncate">
                               <WalletIcon size={10} />

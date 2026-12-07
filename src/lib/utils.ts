@@ -110,22 +110,40 @@ export function getPeriodDates(
   }
 }
 
-export function getPercentageChange(current: number, previous: number): number {
-  if (previous === 0) return current > 0 ? 100 : 0;
-  return ((current - previous) / previous) * 100;
+export function getMonthRange(monthStr: string): {
+  startDate: string;
+  endDate: string;
+} {
+  const [year, month] = monthStr.split('-').map(Number);
+  const start = new Date(Date.UTC(year, month - 1, 1));
+  const end = new Date(Date.UTC(year, month, 0));
+  return {
+    startDate: start.toISOString().split('T')[0],
+    endDate: end.toISOString().split('T')[0],
+  };
 }
 
-export function classNames(...classes: (string | boolean | undefined | null)[]): string {
-  return classes.filter(Boolean).join(' ');
+export function sanitizeExternalUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
-export function groupTransactionsByDate<T extends { date: string }>(
-  transactions: T[]
-): Record<string, T[]> {
-  return transactions.reduce((groups: Record<string, T[]>, t) => {
-    const date = t.date;
-    if (!groups[date]) groups[date] = [];
-    groups[date].push(t);
-    return groups;
-  }, {});
+export function sanitizeWishlistImageUrl(rawImage: unknown): string | null {
+  if (typeof rawImage !== 'string') return null;
+  const trimmed = rawImage.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('icon:') || trimmed.startsWith('data:image/')) {
+    return trimmed;
+  }
+  return sanitizeExternalUrl(trimmed);
 }

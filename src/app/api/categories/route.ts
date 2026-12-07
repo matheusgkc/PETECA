@@ -54,17 +54,22 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+    const cleanName = typeof body?.name === 'string' ? body.name.trim() : '';
+    if (!cleanName) {
+      return NextResponse.json({ error: 'Nome da categoria é obrigatório' }, { status: 400 });
+    }
+    const cleanType = body?.type === 'income' ? 'income' : 'expense';
     const monthlyLimit =
-      body.type === 'income' ? null : normalizeMonthlyLimit(body.monthly_limit);
+      cleanType === 'income' ? null : normalizeMonthlyLimit(body.monthly_limit);
 
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
       const newCat = {
         id: `cat-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        name: body.name || 'Nova Categoria',
-        icon: body.icon || 'tag',
-        color: body.color || '#5F7A3A',
-        type: body.type || 'expense',
+        name: cleanName,
+        icon: typeof body.icon === 'string' && body.icon ? body.icon : 'tag',
+        color: typeof body.color === 'string' && body.color ? body.color : '#5F7A3A',
+        type: cleanType as 'income' | 'expense',
         monthly_limit: monthlyLimit,
       };
       store.categories.push(newCat);
@@ -74,10 +79,10 @@ export async function POST(request: NextRequest) {
 
     const supabase = createServerClient();
     const payload: Record<string, unknown> = {
-      name: body.name,
-      icon: body.icon,
-      color: body.color,
-      type: body.type || 'expense',
+      name: cleanName,
+      icon: typeof body.icon === 'string' && body.icon ? body.icon : 'tag',
+      color: typeof body.color === 'string' && body.color ? body.color : '#5F7A3A',
+      type: cleanType,
       user_id: user.id,
       monthly_limit: monthlyLimit,
     };
@@ -128,7 +133,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { id, ...updates } = body;
+    const id = typeof body?.id === 'string' ? body.id : '';
 
     if (!id) {
       return NextResponse.json(
@@ -137,11 +142,23 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    if ('monthly_limit' in updates) {
+    const updates: Record<string, unknown> = {};
+    if (typeof body.name === 'string' && body.name.trim()) updates.name = body.name.trim();
+    if (typeof body.icon === 'string' && body.icon.trim()) updates.icon = body.icon.trim();
+    if (typeof body.color === 'string' && body.color.trim()) updates.color = body.color.trim();
+    if (body.type === 'income' || body.type === 'expense') updates.type = body.type;
+    if ('monthly_limit' in body) {
       updates.monthly_limit =
         updates.type === 'income'
           ? null
-          : normalizeMonthlyLimit(updates.monthly_limit);
+          : normalizeMonthlyLimit(body.monthly_limit);
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json(
+        { error: 'Nenhum campo válido para atualizar' },
+        { status: 400 }
+      );
     }
 
     if (!isSupabaseConfigured()) {
@@ -170,6 +187,20 @@ export async function PUT(request: NextRequest) {
       .single();
 
     if (error) {
+      if (error.message.toLowerCase().includes('monthly_limit')) {
+        delete updates.monthly_limit;
+        const retry = await supabase
+          .from('categories')
+          .update(updates)
+          .eq('id', id)
+          .eq('user_id', user.id)
+          .select()
+          .single();
+        if (retry.error) {
+          return NextResponse.json({ error: retry.error.message }, { status: 500 });
+        }
+        return NextResponse.json(retry.data);
+      }
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 

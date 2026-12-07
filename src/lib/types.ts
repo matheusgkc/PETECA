@@ -54,19 +54,12 @@ export interface Transaction {
   is_paid?: boolean;
   payment_status?: PaymentStatus | null;
   is_disabled_recurring?: boolean;
+  carried_overdue?: boolean;
   needs_review?: boolean;
   source: 'manual' | 'apple_pay' | 'recurring' | 'import';
   notes: string | null;
   created_at: string;
   updated_at: string;
-}
-
-export interface MerchantCategory {
-  id: string;
-  merchant_name: string;
-  category_id: string;
-  category?: Category;
-  usage_count: number;
 }
 
 export interface RecurringTemplate {
@@ -184,12 +177,4 @@ export interface DaySummary {
   income: number;
   expense: number;
   transactions: Transaction[];
-}
-
-export interface ApplePayPayload {
-  amount: number;
-  merchant: string;
-  date?: string;
-  time?: string;
-  api_key: string;
 }

@@ -36,6 +36,7 @@ export default function TransactionsPage() {
     ...getPeriodDates('month'),
   });
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [overdueFromPrevious, setOverdueFromPrevious] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,15 +65,25 @@ export default function TransactionsPage() {
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
     try {
+      const today = getTodayLocalDate();
+      const isCurrentPeriod = period.startDate <= today && period.endDate >= today;
       const res = await fetch(
-        `/api/transactions?startDate=${period.startDate}&endDate=${period.endDate}`
+        `/api/transactions?startDate=${period.startDate}&endDate=${period.endDate}${
+          isCurrentPeriod ? '&includeOverdue=true' : ''
+        }`
       );
       if (res.ok) {
         const data = await res.json();
         const list: Transaction[] = Array.isArray(data)
           ? data
           : data.transactions || [];
+        const prevOverdue: Transaction[] = Array.isArray(data?.overdueFromPrevious)
+          ? data.overdueFromPrevious
+          : [];
         setTransactions(list.map((t) => ({ ...t, amount: Number(t.amount) })));
+        setOverdueFromPrevious(
+          prevOverdue.map((t) => ({ ...t, amount: Number(t.amount) }))
+        );
       }
     } catch (err) {
       console.error('Erro ao buscar transações:', err);
@@ -118,8 +129,13 @@ export default function TransactionsPage() {
     }
   }, [selectedWalletId, wallets.length, activeWallets]);
 
+  const allCombinedTransactions = useMemo(
+    () => [...overdueFromPrevious, ...transactions],
+    [overdueFromPrevious, transactions]
+  );
+
   const nonTypeFiltered = useMemo(() => {
-    let filtered = transactions;
+    let filtered = allCombinedTransactions;
 
     if (selectedCategoryId !== 'all') {
       filtered = filtered.filter((t) => t.category_id === selectedCategoryId);
@@ -154,7 +170,7 @@ export default function TransactionsPage() {
 
     return filtered;
   }, [
-    transactions,
+    allCombinedTransactions,
     selectedCategoryId,
     selectedWalletId,
     natureFilter,
@@ -162,7 +178,9 @@ export default function TransactionsPage() {
   ]);
 
   const summary = useMemo(() => {
-    const countable = nonTypeFiltered.filter((t) => !t.is_disabled_recurring);
+    const countable = nonTypeFiltered.filter(
+      (t) => !t.is_disabled_recurring && !t.carried_overdue
+    );
     const income = countable
       .filter((t) => t.type === 'income')
       .reduce((sum, t) => sum + t.amount, 0);

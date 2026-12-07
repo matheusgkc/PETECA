@@ -44,6 +44,7 @@ export default function Dashboard() {
     ...getPeriodDates('month'),
   });
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [overdueFromPrevious, setOverdueFromPrevious] = useState<Transaction[]>([]);
   const [reviewQueue, setReviewQueue] = useState<Transaction[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
@@ -66,15 +67,25 @@ export default function Dashboard() {
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
     try {
+      const today = getTodayLocalDate();
+      const isCurrentPeriod = period.startDate <= today && period.endDate >= today;
       const res = await fetch(
-        `/api/transactions?startDate=${period.startDate}&endDate=${period.endDate}`
+        `/api/transactions?startDate=${period.startDate}&endDate=${period.endDate}${
+          isCurrentPeriod ? '&includeOverdue=true' : ''
+        }`
       );
       if (res.ok) {
         const data = await res.json();
         const list: Transaction[] = Array.isArray(data)
           ? data
           : data.transactions || [];
+        const prevOverdue: Transaction[] = Array.isArray(data?.overdueFromPrevious)
+          ? data.overdueFromPrevious
+          : [];
         setTransactions(list.map((t) => ({ ...t, amount: Number(t.amount) })));
+        setOverdueFromPrevious(
+          prevOverdue.map((t) => ({ ...t, amount: Number(t.amount) }))
+        );
       }
     } catch (err) {
       console.error('Erro ao buscar transações:', err);
@@ -309,6 +320,11 @@ export default function Dashboard() {
     [wallets]
   );
 
+  const pendingTransactions = useMemo(
+    () => [...overdueFromPrevious, ...transactions],
+    [overdueFromPrevious, transactions]
+  );
+
   const dueSummary = useMemo(() => {
     let overdueCount = 0;
     let overdueTotal = 0;
@@ -316,7 +332,7 @@ export default function Dashboard() {
     let upcomingTotal = 0;
     let receivableCount = 0;
     let receivableTotal = 0;
-    for (const t of transactions) {
+    for (const t of pendingTransactions) {
       if (t.is_disabled_recurring) continue;
       const st = getPaymentStatus(t, todayStr);
       const amt = Number(t.amount);
@@ -343,7 +359,7 @@ export default function Dashboard() {
       receivableCount,
       receivableTotal,
     };
-  }, [transactions, todayStr]);
+  }, [pendingTransactions, todayStr]);
 
   const handleChangeStatus = async (tx: Transaction, nextStatus: PaymentStatus) => {
     if (tx.id.startsWith('projected:')) {
@@ -696,7 +712,7 @@ export default function Dashboard() {
       <BalanceCheckModal
         isOpen={isBalanceCheckOpen}
         onClose={() => setIsBalanceCheckOpen(false)}
-        transactions={transactions}
+        transactions={pendingTransactions}
         onChangeStatus={handleChangeStatus}
       />
 
@@ -706,7 +722,7 @@ export default function Dashboard() {
         kind={pendingModalKind || 'overdue'}
         onSelectKind={(k) => setPendingModalKind(k)}
         onClose={() => setPendingModalKind(null)}
-        transactions={transactions}
+        transactions={pendingTransactions}
         onChangeStatus={handleChangeStatus}
         onEditTransaction={handleEditTransaction}
       />

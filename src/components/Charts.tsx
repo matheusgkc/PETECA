@@ -12,8 +12,6 @@ import {
   PieChart,
   Pie,
   Cell,
-  AreaChart,
-  Area,
 } from 'recharts';
 import { EyeOff } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
@@ -371,85 +369,6 @@ export function CategoryPieChart({ data, categories }: CategoryPieChartProps) {
           );
         })}
       </div>
-    </div>
-  );
-}
-
-interface TrendLineChartProps {
-  data: { date: string; balance: number }[];
-}
-
-export function TrendLineChart({ data }: TrendLineChartProps) {
-  const { valuesHidden } = usePrivacy();
-
-  return (
-    <div className="bg-cream border border-pebble rounded-2xl p-5">
-      <h3 className="text-stone text-xs font-medium uppercase tracking-wider mb-4">
-        Evolução do saldo
-      </h3>
-      {valuesHidden ? (
-        <div className="h-[165px] rounded-xl bg-sand/70 border border-pebble/80 flex flex-col items-center justify-center gap-2 text-stone">
-          <EyeOff size={22} strokeWidth={1.7} />
-          <p className="text-xs font-medium">Gráfico oculto no modo privacidade</p>
-        </div>
-      ) : (
-        <ResponsiveContainer width="100%" height={165}>
-        <AreaChart data={data}>
-          <defs>
-            <linearGradient id="balanceGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#5C3D1E" stopOpacity={0.18} />
-              <stop offset="100%" stopColor="#5C3D1E" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid
-            strokeDasharray="3 3"
-            stroke="#D4C4B0"
-            strokeOpacity={0.45}
-            vertical={false}
-          />
-          <XAxis
-            dataKey="date"
-            tick={{ fill: '#9C8B7A', fontSize: 10 }}
-            axisLine={false}
-            tickLine={false}
-            tickFormatter={(val: string) =>
-              val.length >= 10 ? val.slice(8, 10) + '/' + val.slice(5, 7) : val
-            }
-          />
-          <YAxis
-            tick={{ fill: '#9C8B7A', fontSize: 10 }}
-            axisLine={false}
-            tickLine={false}
-            width={48}
-            tickFormatter={(v: number) =>
-              Math.abs(v) >= 1000 ? `R$${(v / 1000).toFixed(0)}k` : `R$${v}`
-            }
-          />
-          <Tooltip
-            formatter={(value: number) => formatCurrency(value, true)}
-            labelFormatter={(val: string) =>
-              val.length >= 10 ? val.slice(8, 10) + '/' + val.slice(5, 7) : val
-            }
-            labelStyle={{ color: '#9C8B7A', fontSize: 11 }}
-            contentStyle={{
-              backgroundColor: '#FBF6F0',
-              border: '1px solid #D4C4B0',
-              borderRadius: 12,
-              fontSize: 12,
-            }}
-            itemStyle={{ color: '#5C3D1E', fontWeight: 600 }}
-          />
-          <Area
-            type="monotone"
-            dataKey="balance"
-            name="Saldo"
-            stroke="#5C3D1E"
-            strokeWidth={2}
-            fill="url(#balanceGradient)"
-          />
-        </AreaChart>
-      </ResponsiveContainer>
-      )}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   deactivateMatchingRecurringTemplate,
   deleteRecurringSeries,
 } from '@/lib/recurring';
+import { getPaymentStatus } from '@/lib/utils';
 import type { Transaction, Wallet } from '@/lib/types';
 
 function getPartnerId(userId: UserId): UserId {
@@ -121,13 +122,16 @@ export async function GET(request: NextRequest) {
     const source = searchParams.get('source');
     const search = searchParams.get('search');
     const needsReview = searchParams.get('needs_review');
+    const includeOverdue =
+      searchParams.get('includeOverdue') === 'true' && Boolean(startDate);
+    const todayStr = getBrazilTodayDate();
 
     const activeTemplates = await syncAndMaterializeRecurring(user.id);
 
-    const applyFilters = (list: Transaction[]) => {
+    const applyFilters = (list: Transaction[], ignoreDateBounds = false) => {
       let filtered = list;
-      if (startDate) filtered = filtered.filter((t) => t.date >= startDate);
-      if (endDate) filtered = filtered.filter((t) => t.date <= endDate);
+      if (!ignoreDateBounds && startDate) filtered = filtered.filter((t) => t.date >= startDate);
+      if (!ignoreDateBounds && endDate) filtered = filtered.filter((t) => t.date <= endDate);
       if (type) filtered = filtered.filter((t) => t.type === type);
       if (category_id) filtered = filtered.filter((t) => t.category_id === category_id);
       if (wallet_id) filtered = filtered.filter((t) => t.wallet_id === wallet_id);
@@ -169,6 +173,30 @@ export async function GET(request: NextRequest) {
         return (a.created_at || '').localeCompare(b.created_at || '');
       });
 
+      const overdueFromPrevious = includeOverdue
+        ? markDisabledRecurringTransactions(
+            activeTemplates,
+            applyFilters(
+              attachWallets(
+                store.transactions.filter(
+                  (t) =>
+                    t.type === 'expense' &&
+                    t.is_paid === false &&
+                    t.date < startDate!
+                ),
+                store.wallets
+              ),
+              true
+            )
+          )
+            .filter(
+              (t) =>
+                !t.is_disabled_recurring &&
+                getPaymentStatus(t, todayStr) === 'overdue'
+            )
+            .map((t) => ({ ...t, carried_overdue: true }))
+        : [];
+
       const countable = combined.filter((t) => !t.is_disabled_recurring);
       const totalIncome = countable
         .filter((t) => t.type === 'income')
@@ -180,6 +208,7 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json({
         transactions: combined,
+        overdueFromPrevious,
         summary: { totalIncome, totalExpense, balance },
       });
     }
@@ -202,9 +231,32 @@ export async function GET(request: NextRequest) {
       query = query.or(`description.ilike.%${search}%,merchant.ilike.%${search}%`);
     }
 
-    const [txRes, walletsRes] = await Promise.all([
+    let overdueQuery = includeOverdue
+      ? supabase
+          .from('transactions')
+          .select('*, category:categories(*)')
+          .eq('user_id', user.id)
+          .eq('type', 'expense')
+          .eq('is_paid', false)
+          .lt('date', startDate!)
+          .order('date', { ascending: true })
+      : null;
+
+    if (overdueQuery) {
+      if (category_id) overdueQuery = overdueQuery.eq('category_id', category_id);
+      if (wallet_id) overdueQuery = overdueQuery.eq('wallet_id', wallet_id);
+      if (source) overdueQuery = overdueQuery.eq('source', source);
+      if (search) {
+        overdueQuery = overdueQuery.or(
+          `description.ilike.%${search}%,merchant.ilike.%${search}%`
+        );
+      }
+    }
+
+    const [txRes, walletsRes, overdueRes] = await Promise.all([
       query,
       supabase.from('wallets').select('*').eq('user_id', user.id),
+      overdueQuery ?? Promise.resolve({ data: [], error: null }),
     ]);
 
     if (txRes.error) {
@@ -213,17 +265,39 @@ export async function GET(request: NextRequest) {
 
     const wallets: Wallet[] = walletsRes.error ? [] : walletsRes.data || [];
 
-    const realTransactions: Transaction[] = (txRes.data || []).map((t) => ({
-      ...t,
+    const normalizeRow = (t: Record<string, unknown>): Transaction => ({
+      ...(t as unknown as Transaction),
       amount: Number(t.amount),
       shared_total_amount:
         t.shared_total_amount !== null && t.shared_total_amount !== undefined
           ? Number(t.shared_total_amount)
           : null,
       is_paid: t.is_paid !== false,
-      payment_status: t.payment_status ?? null,
-      due_date: t.due_date ?? null,
-    }));
+      payment_status: (t.payment_status as Transaction['payment_status']) ?? null,
+      due_date: (t.due_date as string | null) ?? null,
+    });
+
+    const realTransactions: Transaction[] = (txRes.data || []).map((t) =>
+      normalizeRow(t as Record<string, unknown>)
+    );
+
+    const overdueFromPrevious: Transaction[] = includeOverdue && !overdueRes.error
+      ? markDisabledRecurringTransactions(
+          activeTemplates,
+          attachWallets(
+            (overdueRes.data || []).map((t) =>
+              normalizeRow(t as Record<string, unknown>)
+            ),
+            wallets
+          )
+        )
+          .filter(
+            (t) =>
+              !t.is_disabled_recurring &&
+              getPaymentStatus(t, todayStr) === 'overdue'
+          )
+          .map((t) => ({ ...t, carried_overdue: true }))
+      : [];
 
     const projectedAll = projectRecurringForPeriod(
       activeTemplates,
@@ -252,6 +326,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       transactions,
+      overdueFromPrevious,
       summary: { totalIncome, totalExpense, balance },
     });
   } catch {
@@ -282,10 +357,22 @@ export async function POST(request: NextRequest) {
       ...transactionData
     } = body;
 
+    const txType =
+      transactionData.type === 'income' || transactionData.type === 'expense'
+        ? transactionData.type
+        : null;
+    const baseAmount = Number(transactionData.amount);
+    if (!txType || !Number.isFinite(baseAmount) || baseAmount <= 0) {
+      return NextResponse.json(
+        { error: 'Tipo válido e valor maior que zero são obrigatórios' },
+        { status: 400 }
+      );
+    }
+
     const todayStr = getBrazilTodayDate();
     const cleanMerchant = typeof merchant === 'string' ? merchant.trim() : null;
     const isFixedNormalized =
-      transactionData.type === 'expense' ? Boolean(transactionData.is_fixed) : false;
+      txType === 'expense' ? Boolean(transactionData.is_fixed) : false;
 
     const totalInstallments =
       Number.isFinite(Number(rawInstallments)) && Number(rawInstallments) > 1
@@ -302,12 +389,14 @@ export async function POST(request: NextRequest) {
       | 'weekly'
       | 'monthly'
       | 'yearly';
-    const txDate = transactionData.date || todayStr;
+    const rawDate = typeof transactionData.date === 'string' ? transactionData.date.trim() : '';
+    const txDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayStr;
     const cleanDueDate =
-      typeof rawDueDate === 'string' && rawDueDate.trim() ? rawDueDate.trim() : null;
-    const baseAmount = Number(transactionData.amount);
+      typeof rawDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDueDate.trim())
+        ? rawDueDate.trim()
+        : null;
     const cleanWalletId = typeof wallet_id === 'string' && wallet_id ? wallet_id : null;
-    const isSharedFlag = transactionData.type === 'expense' && Boolean(is_shared);
+    const isSharedFlag = txType === 'expense' && Boolean(is_shared);
     const sharedPayerId: UserId =
       rawSharedPaidBy === 'julia' || rawSharedPaidBy === 'matheus'
         ? rawSharedPaidBy
@@ -655,12 +744,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const {
-      id,
-      installments: _unusedInstallments,
-      installment_amount_mode: _unusedMode,
-      ...updates
-    } = body;
+    const id = typeof body?.id === 'string' ? body.id : '';
 
     if (!id) {
       return NextResponse.json(
@@ -669,18 +753,78 @@ export async function PUT(request: NextRequest) {
       );
     }
 
+    const updates: Record<string, unknown> = {};
+    if (body.type === 'income' || body.type === 'expense') updates.type = body.type;
+    if (body.amount !== undefined) {
+      const amt = Number(body.amount);
+      if (!Number.isFinite(amt) || amt <= 0) {
+        return NextResponse.json(
+          { error: 'O valor deve ser maior que zero' },
+          { status: 400 }
+        );
+      }
+      updates.amount = amt;
+    }
+    if (typeof body.description === 'string' && body.description.trim()) {
+      updates.description = body.description.trim();
+    }
+    if ('category_id' in body) updates.category_id = body.category_id || null;
+    if ('wallet_id' in body) updates.wallet_id = body.wallet_id || null;
+    if ('merchant' in body) {
+      updates.merchant =
+        typeof body.merchant === 'string' && body.merchant.trim()
+          ? body.merchant.trim()
+          : null;
+    }
+    if (typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+      updates.date = body.date;
+    }
+    if ('due_date' in body) {
+      updates.due_date =
+        typeof body.due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.due_date)
+          ? body.due_date
+          : null;
+    }
+    if (typeof body.time === 'string' && body.time) updates.time = body.time;
+    if (typeof body.is_fixed === 'boolean') updates.is_fixed = body.is_fixed;
+    if (typeof body.is_recurring === 'boolean') updates.is_recurring = body.is_recurring;
+    if (
+      body.recurrence_interval === 'daily' ||
+      body.recurrence_interval === 'weekly' ||
+      body.recurrence_interval === 'monthly' ||
+      body.recurrence_interval === 'yearly'
+    ) {
+      updates.recurrence_interval = body.recurrence_interval;
+    }
+    if ('recurrence_day' in body) {
+      updates.recurrence_day = body.recurrence_day ? Number(body.recurrence_day) : null;
+    }
+    if (typeof body.is_shared === 'boolean') updates.is_shared = body.is_shared;
+    if (body.shared_paid_by === 'matheus' || body.shared_paid_by === 'julia') {
+      updates.shared_paid_by = body.shared_paid_by;
+    }
+    if (typeof body.is_paid === 'boolean') updates.is_paid = body.is_paid;
+    if (
+      body.payment_status === 'paid' ||
+      body.payment_status === 'overdue' ||
+      body.payment_status === 'upcoming' ||
+      body.payment_status === null
+    ) {
+      updates.payment_status = body.payment_status;
+    }
+    if ('needs_review' in body) {
+      updates.needs_review = Boolean(body.needs_review);
+    } else {
+      updates.needs_review = false;
+    }
+    if ('notes' in body) {
+      updates.notes =
+        typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null;
+    }
+
     if (updates.type === 'income') {
       updates.is_fixed = false;
       updates.is_shared = false;
-    }
-    if ('wallet_id' in updates && !updates.wallet_id) {
-      updates.wallet_id = null;
-    }
-    if ('due_date' in updates && !updates.due_date) {
-      updates.due_date = null;
-    }
-    if (!('needs_review' in updates)) {
-      updates.needs_review = false;
     }
 
     const partnerId = getPartnerId(user.id);
@@ -701,7 +845,7 @@ export async function PUT(request: NextRequest) {
             : Boolean(updates.is_shared)
           : Boolean(prevTx.is_shared);
 
-      const nextType = updates.type ?? prevTx.type;
+      const nextType = (updates.type as 'income' | 'expense' | undefined) ?? prevTx.type;
       const incomingAmount =
         updates.amount !== undefined
           ? Number(updates.amount)
@@ -727,29 +871,35 @@ export async function PUT(request: NextRequest) {
         const [myShare, partnerShare] = splitHalf(incomingAmount);
         if (!sharedGroupId) sharedGroupId = uuidv4();
         sharedTotalAmount = incomingAmount;
-        sharedPaidBy = prevTx.shared_paid_by || user.id;
+        sharedPaidBy =
+          (updates.shared_paid_by as string | undefined) || prevTx.shared_paid_by || user.id;
         nextMyAmount = myShare;
 
         const partnerCat = resolvePartnerCategoryMock(
           user.id,
           partnerId,
-          updates.category_id || prevTx.category_id || null
+          (updates.category_id as string | null | undefined) || prevTx.category_id || null
         );
         const partnerIdx = partnerStore.transactions.findIndex(
           (t) => t.shared_group_id === sharedGroupId
         );
 
         const partnerUpdates: Partial<Transaction> = {
-          description: updates.description ?? prevTx.description,
-          date: updates.date ?? prevTx.date,
-          due_date: 'due_date' in updates ? updates.due_date : prevTx.due_date ?? null,
-          is_fixed: updates.is_fixed ?? prevTx.is_fixed,
+          description: (updates.description as string | undefined) ?? prevTx.description,
+          date: (updates.date as string | undefined) ?? prevTx.date,
+          due_date:
+            'due_date' in updates
+              ? (updates.due_date as string | null)
+              : prevTx.due_date ?? null,
+          is_fixed:
+            updates.is_fixed !== undefined ? Boolean(updates.is_fixed) : prevTx.is_fixed,
           is_paid: 'is_paid' in updates ? Boolean(updates.is_paid) : prevTx.is_paid !== false,
           payment_status:
             'payment_status' in updates
-              ? updates.payment_status
+              ? (updates.payment_status as Transaction['payment_status'])
               : prevTx.payment_status ?? null,
-          notes: 'notes' in updates ? updates.notes : prevTx.notes,
+          notes:
+            'notes' in updates ? (updates.notes as string | null) : prevTx.notes,
           amount: partnerShare,
           shared_total_amount: incomingAmount,
           shared_paid_by: sharedPaidBy,

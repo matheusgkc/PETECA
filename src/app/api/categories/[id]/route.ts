@@ -20,12 +20,31 @@ export async function PUT(
     }
 
     const body = await request.json();
-    const updates = { ...body };
-    if ('monthly_limit' in updates) {
+    const updates: Record<string, unknown> = {};
+    if (typeof body?.name === 'string' && body.name.trim()) {
+      updates.name = body.name.trim();
+    }
+    if (typeof body?.icon === 'string' && body.icon.trim()) {
+      updates.icon = body.icon.trim();
+    }
+    if (typeof body?.color === 'string' && body.color.trim()) {
+      updates.color = body.color.trim();
+    }
+    if (body?.type === 'income' || body?.type === 'expense') {
+      updates.type = body.type;
+    }
+    if ('monthly_limit' in (body || {})) {
       updates.monthly_limit =
         updates.type === 'income'
           ? null
-          : normalizeMonthlyLimit(updates.monthly_limit);
+          : normalizeMonthlyLimit(body.monthly_limit);
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json(
+        { error: 'Nenhum campo válido para atualizar' },
+        { status: 400 }
+      );
     }
 
     if (!isSupabaseConfigured()) {

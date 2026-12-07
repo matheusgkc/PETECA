@@ -42,7 +42,7 @@ import TransactionList from '@/components/TransactionList';
 import TransactionModal from '@/components/TransactionModal';
 import EmptyState from '@/components/EmptyState';
 import { usePrivacy } from '@/contexts/PrivacyContext';
-import { formatCurrency, getPaymentStatus, getTodayLocalDate } from '@/lib/utils';
+import { formatCurrency, getPaymentStatus, getTodayLocalDate, sanitizeExternalUrl } from '@/lib/utils';
 import type {
   PaymentStatus,
   SharedSettlement,
@@ -1172,7 +1172,9 @@ export default function SharedPage() {
                           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-moss/15 text-moss text-[11px] font-semibold">
                             <TrendingDown size={13} strokeWidth={2.2} />
                             <span>
-                              Ficou mais barato! -{dropPct}% (-{formatCurrency(priceDiff, true)})
+                              {valuesHidden
+                                ? 'Ficou mais barato!'
+                                : `Ficou mais barato! -${dropPct}% (-${formatCurrency(priceDiff, true)})`}
                             </span>
                           </div>
                         )}
@@ -1188,9 +1190,9 @@ export default function SharedPage() {
                     {/* Actions Row */}
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-pebble/80 flex-wrap">
                       <div className="flex items-center gap-1">
-                        {item.url && (
+                        {sanitizeExternalUrl(item.url) && (
                           <a
-                            href={item.url}
+                            href={sanitizeExternalUrl(item.url)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sand hover:bg-pebble/50 text-bark text-[11px] font-medium transition-colors"
