@@ -712,23 +712,38 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Caixinhas (Sementes da árvore) */}
+      {/* Minha caixinha (Semente da árvore) */}
       <section id="caixinhas" className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-stone text-xs font-medium uppercase tracking-wider">
-            Caixinhas e semente
+            Minha caixinha
           </h2>
-          <button
-            type="button"
-            onClick={() => {
-              resetCaixinhaForm();
-              setShowCaixinhaForm(true);
-            }}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-bark hover:bg-soil text-cream text-xs font-medium transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" strokeWidth={2.2} />
-            <span>Nova caixinha</span>
-          </button>
+          {!showCaixinhaForm && (
+            <button
+              type="button"
+              onClick={() => {
+                if (caixinhas[0]) {
+                  handleEditCaixinha(caixinhas[0]);
+                } else {
+                  resetCaixinhaForm();
+                  setShowCaixinhaForm(true);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-bark hover:bg-soil text-cream text-xs font-medium transition-colors"
+            >
+              {caixinhas[0] ? (
+                <>
+                  <Pencil className="w-3.5 h-3.5" strokeWidth={2} />
+                  <span>Editar</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" strokeWidth={2.2} />
+                  <span>Criar caixinha</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         <div className="bg-cream border border-pebble rounded-2xl p-4 space-y-3">
@@ -737,20 +752,20 @@ export default function SettingsPage() {
               <Sprout size={16} strokeWidth={1.9} />
             </span>
             <p className="text-xs text-stone leading-relaxed">
-              Crie suas caixinhas com nome e valor de meta. Na tela inicial, cada caixinha funciona como uma semente que cresce conforme você guarda.
+              Defina sua caixinha com nome e valor de meta. Na tela inicial, a semente cresce conforme você guarda.
             </p>
           </div>
 
           {showCaixinhaForm && (
             <form onSubmit={handleSaveCaixinha} className="pt-3 border-t border-pebble space-y-3">
               <p className="font-display text-sm font-medium text-bark">
-                {editingCaixinha ? 'Editar caixinha' : 'Nova caixinha'}
+                {editingCaixinha ? 'Editar caixinha' : 'Configurar caixinha'}
               </p>
               <input
                 type="text"
                 value={caixinhaName}
                 onChange={(e) => setCaixinhaName(e.target.value)}
-                placeholder="Nome (ex.: Reserva de emergência, Viagem)"
+                placeholder="Nome da caixinha (ex.: Carro, Viagem, Reserva)"
                 required
                 className="w-full min-w-0 px-3.5 py-2.5 bg-sand border border-pebble rounded-xl text-base sm:text-sm text-bark placeholder:text-stone focus:outline-none focus:border-bark"
               />
@@ -818,7 +833,7 @@ export default function SettingsPage() {
                   {savingCaixinha
                     ? 'Salvando...'
                     : editingCaixinha
-                      ? 'Atualizar caixinha'
+                      ? 'Salvar alterações'
                       : 'Criar caixinha'}
                 </button>
                 <button
@@ -832,73 +847,70 @@ export default function SettingsPage() {
             </form>
           )}
 
-          {caixinhas.length > 0 && (
-            <div className="pt-2 border-t border-pebble divide-y divide-pebble">
-              {caixinhas.map((g) => {
-                const pct =
-                  g.target_amount > 0
-                    ? Math.min(100, (g.current_amount / g.target_amount) * 100)
-                    : 0;
-                return (
-                  <div key={g.id} className="py-3 first:pt-1 last:pb-0 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: g.color || '#5F7A3A' }}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-bark truncate">{g.name}</p>
-                          <p className="text-[11px] text-stone tabular-nums">
-                            {formatCurrency(g.current_amount, true)} de {formatCurrency(g.target_amount, true)} ({pct.toFixed(0)}%)
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleEditCaixinha(g)}
-                          className="p-2 rounded-xl text-stone hover:text-bark hover:bg-sand transition-colors"
-                          aria-label={`Editar ${g.name}`}
-                        >
-                          <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
-                        </button>
-                        {confirmDeleteCaixinhaId === g.id ? (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCaixinha(g.id)}
-                            className="px-2.5 py-1 rounded-xl bg-clay text-white text-[11px] font-medium"
-                          >
-                            Confirmar
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCaixinha(g.id)}
-                            className="p-2 rounded-xl text-stone hover:text-clay hover:bg-sand transition-colors"
-                            aria-label={`Excluir ${g.name}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-sand overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{ width: `${pct}%`, backgroundColor: g.color || '#5F7A3A' }}
-                      />
+          {caixinhas[0] && (() => {
+            const g = caixinhas[0];
+            const pct =
+              g.target_amount > 0
+                ? Math.min(100, (g.current_amount / g.target_amount) * 100)
+                : 0;
+            return (
+              <div className="pt-2 border-t border-pebble space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: g.color || '#5F7A3A' }}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-bark truncate">{g.name}</p>
+                      <p className="text-[11px] text-stone tabular-nums">
+                        {formatCurrency(g.current_amount, true)} de {formatCurrency(g.target_amount, true)} ({pct.toFixed(0)}%)
+                      </p>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleEditCaixinha(g)}
+                      className="p-2 rounded-xl text-stone hover:text-bark hover:bg-sand transition-colors"
+                      aria-label={`Editar ${g.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
+                    </button>
+                    {confirmDeleteCaixinhaId === g.id ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCaixinha(g.id)}
+                        className="px-2.5 py-1 rounded-xl bg-clay text-white text-[11px] font-medium"
+                      >
+                        Confirmar
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCaixinha(g.id)}
+                        className="p-2 rounded-xl text-stone hover:text-clay hover:bg-sand transition-colors"
+                        aria-label={`Excluir ${g.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.8} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-sand overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{ width: `${pct}%`, backgroundColor: g.color || '#5F7A3A' }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
 
           {caixinhas.length === 0 && !showCaixinhaForm && (
             <div className="pt-3 border-t border-pebble space-y-2">
               <p className="text-[11px] text-stone">
-                Ou defina uma meta geral de saldo caso ainda não use caixinhas:
+                Ou defina uma meta geral de saldo caso ainda não use caixinha:
               </p>
               <div className="flex items-center gap-2">
                 <div className="flex-1 flex items-center bg-sand border border-pebble rounded-xl px-3.5 py-2.5 focus-within:border-bark">

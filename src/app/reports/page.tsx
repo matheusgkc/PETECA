@@ -149,7 +149,9 @@ export default function ReportsPage() {
                     ) : (
                       <TrendingDown className="w-3.5 h-3.5" strokeWidth={2} />
                     )}
-                    {Math.abs(report.comparisonWithPrevious.incomeChange).toFixed(1)}%
+                    {valuesHidden
+                      ? '•••%'
+                      : `${Math.abs(report.comparisonWithPrevious.incomeChange).toFixed(1)}%`}
                   </span>
                 </div>
                 <div className="p-3.5 flex items-center justify-between">
@@ -160,7 +162,9 @@ export default function ReportsPage() {
                     ) : (
                       <TrendingDown className="w-3.5 h-3.5" strokeWidth={2} />
                     )}
-                    {Math.abs(report.comparisonWithPrevious.expenseChange).toFixed(1)}%
+                    {valuesHidden
+                      ? '•••%'
+                      : `${Math.abs(report.comparisonWithPrevious.expenseChange).toFixed(1)}%`}
                   </span>
                 </div>
               </div>

@@ -64,6 +64,21 @@ export async function POST(request: NextRequest) {
 
     if (!isSupabaseConfigured()) {
       const store = getUserStore(user.id);
+      const now = new Date().toISOString();
+      if (store.savingsGoals.length > 0) {
+        const updated: SavingsGoal = {
+          ...store.savingsGoals[0],
+          name,
+          target_amount,
+          current_amount,
+          color,
+          icon,
+          updated_at: now,
+        };
+        store.savingsGoals = [updated];
+        saveUserStores();
+        return NextResponse.json(updated, { status: 201 });
+      }
       const created: SavingsGoal = {
         id: `goal-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         name,
@@ -71,27 +86,68 @@ export async function POST(request: NextRequest) {
         current_amount,
         color,
         icon,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        created_at: now,
+        updated_at: now,
       };
-      store.savingsGoals.push(created);
+      store.savingsGoals = [created];
       saveUserStores();
       return NextResponse.json(created, { status: 201 });
     }
 
     const supabase = createServerClient();
-    const { data, error } = await supabase
+    const { data: existingList } = await supabase
       .from('savings_goals')
-      .insert({
-        user_id: user.id,
-        name,
-        target_amount,
-        current_amount,
-        color,
-        icon,
-      })
-      .select()
-      .single();
+      .select('id')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: true });
+
+    let data;
+    let error;
+
+    if (existingList && existingList.length > 0) {
+      const primaryId = existingList[0].id;
+      const updateRes = await supabase
+        .from('savings_goals')
+        .update({
+          name,
+          target_amount,
+          current_amount,
+          color,
+          icon,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', primaryId)
+        .eq('user_id', user.id)
+        .select()
+        .single();
+      data = updateRes.data;
+      error = updateRes.error;
+
+      // Enforce single caixinha: clean up any extra rows if they exist
+      if (!error && existingList.length > 1) {
+        const extraIds = existingList.slice(1).map((r) => r.id);
+        await supabase
+          .from('savings_goals')
+          .delete()
+          .in('id', extraIds)
+          .eq('user_id', user.id);
+      }
+    } else {
+      const insertRes = await supabase
+        .from('savings_goals')
+        .insert({
+          user_id: user.id,
+          name,
+          target_amount,
+          current_amount,
+          color,
+          icon,
+        })
+        .select()
+        .single();
+      data = insertRes.data;
+      error = insertRes.error;
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

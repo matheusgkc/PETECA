@@ -36,7 +36,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton';
 import GrowingTreeBanner from '@/components/GrowingTreeBanner';
 import { usePrivacy } from '@/contexts/PrivacyContext';
 import { Transaction, PeriodFilter, Wallet, SavingsGoal, PaymentStatus } from '@/lib/types';
-import { getPeriodDates, formatCurrency, getPaymentStatus } from '@/lib/utils';
+import { getPeriodDates, formatCurrency, getPaymentStatus, getTodayLocalDate } from '@/lib/utils';
 
 export default function Dashboard() {
   const [period, setPeriod] = useState<PeriodFilter>({
@@ -58,7 +58,6 @@ export default function Dashboard() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isBalanceCheckOpen, setIsBalanceCheckOpen] = useState(false);
   const [pendingModalKind, setPendingModalKind] = useState<PendingModalKind | null>(null);
-  const [selectedTreeGoalId, setSelectedTreeGoalId] = useState<string>('all');
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | undefined>(undefined);
 
@@ -125,7 +124,7 @@ export default function Dashboard() {
 
   const fetchOverallBalance = useCallback(async () => {
     try {
-      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      const todayStr = getTodayLocalDate();
       const res = await fetch(`/api/transactions?endDate=${todayStr}`);
       if (res.ok) {
         const data = await res.json();
@@ -276,6 +275,7 @@ export default function Dashboard() {
     fetchOverallBalance();
     fetchReviewQueue();
     fetchWallets();
+    fetchGoals();
   };
 
   const handleAdjustGoal = async (goalId: string, delta: number) => {
@@ -290,7 +290,7 @@ export default function Dashboard() {
     }
   };
 
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const todayStr = getTodayLocalDate();
 
   const fullTotals = useMemo(() => {
     const countable = transactions.filter((t) => !t.is_disabled_recurring);
@@ -449,13 +449,11 @@ export default function Dashboard() {
         </button>
       )}
 
-      {/* Growing Tree (combinado com as Caixinhas como sementes) */}
+      {/* Growing Tree (combinado com a caixinha como semente) */}
       <GrowingTreeBanner
         balance={overallBalance}
         goal={treeGoal}
-        goals={goals}
-        selectedGoalId={selectedTreeGoalId}
-        onSelectGoal={setSelectedTreeGoalId}
+        goalItem={goals[0] ?? null}
         onAdjustGoal={handleAdjustGoal}
         loading={treeLoading}
       />
@@ -566,7 +564,7 @@ export default function Dashboard() {
               </button>
             )}
 
-            {dueSummary.receivableTotal > 0 && (
+            {dueSummary.receivableCount > 0 && (
               <button
                 type="button"
                 onClick={() => setPendingModalKind('receivable')}
